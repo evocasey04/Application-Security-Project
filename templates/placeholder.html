@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import empty_state %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1 class="page-header__title">{{ page_title }}</h1>
+    <p class="page-header__meta">Planned for the next build stage</p>
+  </div>
+</header>
+
+<section class="card">
+  {% call empty_state('clock', "This page isn't built yet", 'It will be designed once the base layout and dashboard are signed off.') %}
+    <a class="btn btn--secondary" href="{{ url_for('dashboard') }}">Back to dashboard</a>
+  {% endcall %}
+</section>
+{% endblock %}

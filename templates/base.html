@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-GB" class="no-js"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · SpendScope</title>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/inter-latin-var.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/jetbrains-mono-latin-var.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div class="app">
+    {% include "partials/_sidebar.html" %}
+    <div class="sidebar-backdrop" data-sidebar-close hidden></div>
+    <div class="app__main">
+      {% include "partials/_topbar.html" %}
+      <main id="main" class="content" tabindex="-1">
+        {% include "partials/_flash.html" %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+</body>
+</html>

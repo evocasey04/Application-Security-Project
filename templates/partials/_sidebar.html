@@ -1,0 +1,28 @@
+{% from "macros/ui.html" import icon %}
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar__head">
+    <a class="brand" href="{{ url_for('dashboard') }}">
+      <span class="brand__mark">{{ icon('logo') }}</span>
+      <span class="brand__name">SpendScope</span>
+    </a>
+    <button class="sidebar__close" type="button" data-sidebar-close aria-label="Close navigation">{{ icon('close') }}</button>
+  </div>
+
+  <nav class="nav" aria-label="Main">
+    {% for group, items in nav_groups %}
+      <h2 class="nav__label">{{ group }}</h2>
+      <ul class="nav__list">
+        {% for item in items %}
+          <li>
+            <a class="nav__link" href="{{ url_for(item.endpoint) }}"
+               {%- if request.endpoint == item.endpoint %} aria-current="page"{% endif %}>
+              {{ icon(item.icon) }}<span>{{ item.label }}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
+  </nav>
+
+  <p class="sidebar__footer">Prototype · synthetic data only</p>
+</aside>

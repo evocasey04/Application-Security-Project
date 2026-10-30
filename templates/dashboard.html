@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, risk_badge, utilisation, empty_state, countdown_ring %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+{% set high_count = s.renewals|selectattr('risk', 'eq', 'high')|list|length %}
+
+<header class="page-header reveal">
+  <div>
+    <p class="page-header__eyebrow">{{ greeting }}, {{ current_user.name.split(' ')[0] }}</p>
+    <h1 class="page-header__title">Dashboard</h1>
+  </div>
+  <div class="page-header__actions">
+    {% if can('import_csv') %}
+      <a class="btn btn--secondary" href="{{ url_for('import_csv') }}">{{ icon('upload') }}Import CSV</a>
+    {% endif %}
+    {% if can('export') %}
+      <a class="btn btn--secondary" href="{{ url_for('export_report') }}">{{ icon('download') }}Export report</a>
+    {% endif %}
+    {% if can('manage_vendors') %}
+      <a class="btn btn--primary" href="{{ url_for('vendor_new') }}">{{ icon('plus') }}Add vendor</a>
+    {% endif %}
+  </div>
+</header>
+
+{% if current_user.role == 'dept_owner' %}
+  <div class="callout reveal">
+    {{ icon('info') }}
+    <p>You're seeing vendors for the <strong>{{ current_user.department }}</strong> department only.</p>
+  </div>
+{% elif current_user.role == 'auditor' %}
+  <div class="callout reveal">
+    {{ icon('lock') }}
+    <p><strong>Read-only access.</strong> You can view and export records but not change them.</p>
+  </div>
+{% endif %}
+
+{# ---- Spend pulse: the headline figures ---- #}
+<section class="pulse reveal" aria-labelledby="pulse-title">
+  <div class="pulse__glow" aria-hidden="true"></div>
+
+  <div class="pulse__main">
+    <h2 class="pulse__label" id="pulse-title">Annual spend <span class="pulse__scope">· {{ scope }} · FY {{ fy }}</span></h2>
+    <p class="pulse__value figure"><span data-count="{{ s.total_spend }}" data-format="gbp">{{ s.total_spend|gbp }}</span></p>
+    <p class="pulse__meta">
+      <span class="pulse__trend">{{ icon('trend-up') }}+{{ '%.1f'|format(s.prior_year_change) }}%</span>
+      vs last year
+    </p>
+    <div class="pulse__spark">
+      <canvas id="spend-spark" role="img"
+              aria-label="Line chart of monthly spend over the last 12 months, from {{ s.monthly['values'][0]|gbp }} in {{ s.monthly.labels[0] }} to {{ s.monthly['values'][-1]|gbp }} in {{ s.monthly.labels[-1] }}."
+              data-chart='{{ s.monthly|tojson }}'></canvas>
+    </div>
+  </div>
+
+  <ul class="pulse__stats">
+    <li class="stat">
+      <span class="stat__icon">{{ icon('building') }}</span>
+      <h3 class="stat__label">Active vendors</h3>
+      <p class="stat__value figure" data-count="{{ s.vendor_count }}">{{ s.vendor_count }}</p>
+      <p class="stat__foot">Across {{ s.category_count }} categories</p>
+    </li>
+    <li class="stat stat--flag">
+      <span class="stat__icon">{{ icon('target') }}</span>
+      <h3 class="stat__label">Flagged recoverable spend</h3>
+      <p class="stat__value figure" data-count="{{ s.recoverable }}" data-format="gbp">{{ s.recoverable|gbp }}</p>
+      <div class="stat__meter">
+        <span class="meter" aria-hidden="true"><span class="meter__fill" data-util="{{ s.utilisation }}"></span></span>
+        <p class="stat__foot">{{ s.utilisation }}% of paid capacity in use · {{ s.flagged_count }} vendors under {{ threshold }}%</p>
+      </div>
+    </li>
+    <li class="stat">
+      <span class="stat__icon">{{ icon('calendar') }}</span>
+      <h3 class="stat__label">Renewals in {{ renewal_window }} days</h3>
+      <p class="stat__value figure" data-count="{{ s.renewals|length }}">{{ s.renewals|length }}</p>
+      <p class="stat__foot">
+        {{ s.renewal_value|gbp }} up for renewal
+        {%- if high_count %} · <span class="stat__alert">{{ icon('alert-triangle') }}{{ high_count }} high risk</span>{% endif %}
+      </p>
+    </li>
+  </ul>
+</section>
+
+<div class="dash-grid">
+  <section class="card card--chart reveal" aria-labelledby="chart-title">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title" id="chart-title">Spend by category</h2>
+        <p class="card__subtitle">Annual contract value</p>
+      </div>
+    </header>
+    <div class="card__body">
+      {% if s.categories %}
+        <div class="chart-wrap">
+          <canvas id="category-chart" role="img"
+                  aria-label="Bar chart of annual spend by category. Largest is {{ s.categories[0][0] }} at {{ s.categories[0][1]|gbp }}. Full figures are in the table below."
+                  data-chart='{{ chart|tojson }}'></canvas>
+        </div>
+        <details class="data-fallback">
+          <summary>View as table</summary>
+          <table class="table table--compact">
+            <caption class="sr-only">Annual spend by category</caption>
+            <thead><tr><th scope="col">Category</th><th scope="col" class="num">Annual spend</th></tr></thead>
+            <tbody>
+              {% for name, value in s.categories %}
+                <tr><th scope="row">{{ name }}</th><td class="num">{{ value|gbp }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </details>
+      {% else %}
+        {{ empty_state('wallet', 'No spend recorded yet', 'Import a spend CSV to see how your costs break down by category.', compact=true) }}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card reveal" aria-labelledby="renewals-title">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title" id="renewals-title">Upcoming renewals</h2>
+        <p class="card__subtitle">Next {{ renewal_window }} days · ring fills as the date gets closer</p>
+      </div>
+      <a class="link" href="{{ url_for('renewals') }}">Timeline</a>
+    </header>
+    {% if s.renewals %}
+      <ul class="renewal-list">
+        {% for v in s.renewals %}
+          <li class="renewal">
+            {{ countdown_ring(v.renews_in, renewal_window, v.risk) }}
+            <div class="renewal__main">
+              <a class="renewal__name" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">{{ v.name }}</a>
+              <p class="renewal__meta">
+                <span class="sr-only">Renews in {{ v.renews_in }} days, on </span><time datetime="{{ v.renewal_date.isoformat() }}">{{ v.renewal_date|dmy }}</time>
+                {%- if v.auto_renew %} · auto-renews{% endif %}
+              </p>
+              <p class="renewal__reason">{{ v.risk_reason }}</p>
+            </div>
+            <div class="renewal__side">
+              <span class="renewal__cost figure">{{ v.annual_cost|gbp }}</span>
+              {{ risk_badge(v.risk) }}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      {{ empty_state('calendar', 'No renewals coming up', 'Nothing renews in the next ' ~ renewal_window ~ ' days.', compact=true) }}
+    {% endif %}
+  </section>
+</div>
+
+<section class="card reveal" aria-labelledby="vendors-title">
+  <header class="card__header">
+    <div>
+      <h2 class="card__title" id="vendors-title">Top vendors by cost</h2>
+      <p class="card__subtitle">Showing {{ table_vendors|length }} of {{ s.vendor_count }} · select a column heading to sort</p>
+    </div>
+    <a class="link link--arrow" href="{{ url_for('vendors') }}">All vendors {{ icon('arrow-right') }}</a>
+  </header>
+
+  {% if table_vendors %}
+    <div class="table-wrap">
+      <table class="table table--interactive" data-sortable>
+        <caption class="sr-only">Top vendors by annual cost, with utilisation, renewal date and renewal risk</caption>
+        <thead>
+          <tr>
+            <th scope="col" data-sort-type="text"><button class="sort-btn" type="button">Vendor {{ icon('sort') }}</button></th>
+            {% if can('view_all') %}
+              <th scope="col" data-sort-type="text"><button class="sort-btn" type="button">Department {{ icon('sort') }}</button></th>
+            {% endif %}
+            <th scope="col" class="num" data-sort-type="number" aria-sort="descending"><button class="sort-btn" type="button">Annual cost {{ icon('sort') }}</button></th>
+            <th scope="col" data-sort-type="number"><button class="sort-btn" type="button">Utilisation {{ icon('sort') }}</button></th>
+            <th scope="col" data-sort-type="number"><button class="sort-btn" type="button">Renews {{ icon('sort') }}</button></th>
+            <th scope="col" data-sort-type="number" data-sort-first="descending"><button class="sort-btn" type="button">Renewal risk {{ icon('sort') }}</button></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in table_vendors %}
+            <tr>
+              <td data-sort-value="{{ v.name }}">
+                <a class="vendor-cell__name" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">{{ v.name }}</a>
+                <span class="vendor-cell__meta">{{ v.category }}</span>
+              </td>
+              {% if can('view_all') %}<td>{{ v.department }}</td>{% endif %}
+              <td class="num figure" data-sort-value="{{ v.annual_cost }}">{{ v.annual_cost|gbp }}</td>
+              <td data-sort-value="{{ v.utilisation }}">{{ utilisation(v.utilisation) }}</td>
+              <td data-sort-value="{{ v.renews_in }}">
+                <time datetime="{{ v.renewal_date.isoformat() }}">{{ v.renewal_date|dmy }}</time>
+                <span class="vendor-cell__meta">in {{ v.renews_in }} days</span>
+              </td>
+              <td data-sort-value="{{ RISK_META[v.risk].rank }}">{{ risk_badge(v.risk) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="sr-only" aria-live="polite" data-sort-status></p>
+    </div>
+    <footer class="card__footer card__footer--note">
+      <span class="util-legend" aria-hidden="true"><span class="util__track"><span class="util__bar util__bar--legend"></span></span></span>
+      The tick on each bar marks the {{ threshold }}% utilisation line. Spend below it counts as recoverable.
+    </footer>
+  {% else %}
+    {% call empty_state('building', 'No vendors yet', 'Vendors you add or import will appear here with their cost, usage and renewal risk.') %}
+      {% if can('manage_vendors') %}<a class="btn btn--primary" href="{{ url_for('vendor_new') }}">{{ icon('plus') }}Add vendor</a>{% endif %}
+    {% endcall %}
+  {% endif %}
+</section>
+{% endblock %}

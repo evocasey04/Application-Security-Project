@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import empty_state %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1 class="page-header__title">{{ title }}</h1>
+    <p class="page-header__meta">Error {{ code }}</p>
+  </div>
+</header>
+
+<section class="card">
+  {% call empty_state('alert-circle', title, message) %}
+    <a class="btn btn--secondary" href="{{ url_for('dashboard') }}">Back to dashboard</a>
+  {% endcall %}
+</section>
+{% endblock %}

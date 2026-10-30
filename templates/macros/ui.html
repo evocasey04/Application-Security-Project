@@ -1,0 +1,86 @@
+{# Reusable UI components. Import with: {% from "macros/ui.html" import icon, ... %} #}
+
+{% macro icon(name, label=none) -%}
+<svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"
+     stroke-linecap="round" stroke-linejoin="round"
+     {%- if label %} role="img" aria-label="{{ label }}"{% else %} aria-hidden="true" focusable="false"{% endif %}>
+  {{- ICONS[name] -}}
+</svg>
+{%- endmacro %}
+
+
+{# Risk is always shown as icon + word, never colour alone. #}
+{% macro risk_badge(level) -%}
+{%- set meta = RISK_META[level] -%}
+<span class="badge badge--{{ level }}">{{ icon(meta.icon) }}{{ meta.label }}<span class="sr-only"> risk</span></span>
+{%- endmacro %}
+
+
+{% macro kpi_card(label, value, icon_name, variant='') -%}
+<article class="card kpi{% if variant %} kpi--{{ variant }}{% endif %}">
+  <div class="kpi__top">
+    <h2 class="kpi__label">{{ label }}</h2>
+    <span class="kpi__icon">{{ icon(icon_name) }}</span>
+  </div>
+  <p class="kpi__value">{{ value }}</p>
+  {% if caller %}<p class="kpi__foot">{{ caller() }}</p>{% endif %}
+</article>
+{%- endmacro %}
+
+
+{# Bar width is set by app.js from data-util (no inline styles under CSP). The tick marks the flag threshold. #}
+{% macro utilisation(pct) -%}
+<div class="util{% if pct < 70 %} util--under{% endif %}">
+  <span class="util__track" aria-hidden="true"><span class="util__bar" data-util="{{ pct }}"></span></span>
+  <span class="util__value">{{ pct }}%</span>
+</div>
+{%- endmacro %}
+
+
+{# Fills as the renewal date approaches. stroke-dashoffset is an SVG presentation attribute (CSP-safe);
+   CSS animates it in from empty. Decorative: the days are also given as text next to it. #}
+{% macro countdown_ring(days, window, level) -%}
+{%- set filled = [4, ((window - days) / window * 100)|round|int]|max -%}
+<div class="ring ring--{{ level }}" aria-hidden="true">
+  <svg viewBox="0 0 44 44" width="44" height="44">
+    <circle class="ring__track" cx="22" cy="22" r="19" pathLength="100"/>
+    <circle class="ring__fill" cx="22" cy="22" r="19" pathLength="100" stroke-dasharray="100" stroke-dashoffset="{{ 100 - filled }}"/>
+  </svg>
+  <span class="ring__value"><span class="figure">{{ days }}</span><small>days</small></span>
+</div>
+{%- endmacro %}
+
+
+{% macro empty_state(icon_name, title, message, compact=false) -%}
+<div class="empty{% if compact %} empty--compact{% endif %}">
+  <span class="empty__icon">{{ icon(icon_name) }}</span>
+  <p class="empty__title">{{ title }}</p>
+  <p class="empty__text">{{ message }}</p>
+  {% if caller %}<div class="empty__actions">{{ caller() }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+
+{% macro flash_message(category, message) -%}
+{%- set kinds = {'success': 'check-circle', 'error': 'alert-triangle', 'warning': 'alert-circle', 'info': 'info'} -%}
+{%- set kind = category if category in kinds else 'info' -%}
+<div class="flash flash--{{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">
+  <span class="flash__icon">{{ icon(kinds[kind]) }}</span>
+  <p class="flash__body">{{ message }}</p>
+  <button class="flash__close" type="button" data-dismiss="flash" aria-label="Dismiss message">{{ icon('close') }}</button>
+</div>
+{%- endmacro %}
+
+
+{# Form field with label, hint and validation error wired up via aria-describedby. #}
+{% macro field(id, label, type='text', value='', hint=none, error=none, required=false) -%}
+<div class="field{% if error %} field--error{% endif %}">
+  <label class="field__label" for="{{ id }}">{{ label }}{% if required %} <span class="field__req" aria-hidden="true">*</span>{% endif %}</label>
+  {% if hint %}<p class="field__hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}
+  <input class="input" id="{{ id }}" name="{{ id }}" type="{{ type }}" value="{{ value }}"
+    {%- if required %} required{% endif %}
+    {%- if error %} aria-invalid="true"{% endif %}
+    {%- if hint or error %} aria-describedby="{% if hint %}{{ id }}-hint{% endif %}{% if hint and error %} {% endif %}{% if error %}{{ id }}-error{% endif %}"{% endif %}>
+  {% if error %}<p class="field__error" id="{{ id }}-error">{{ icon('alert-circle') }}{{ error }}</p>{% endif %}
+</div>
+{%- endmacro %}
