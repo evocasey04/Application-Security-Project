@@ -29,12 +29,16 @@
   </div>
 </header>
 
-{% if current_user.role == 'dept_owner' %}
+{% if not can('view_all') %}
   <div class="callout reveal">
     {{ icon('info') }}
-    <p>You're seeing vendors for the <strong>{{ current_user.department }}</strong> department only.</p>
+    {% if current_user.department %}
+      <p>You're seeing vendors for the <strong>{{ current_user.department.name }}</strong> department only.</p>
+    {% else %}
+      <p>Your account isn't assigned to a department, so no vendors are shown. Ask an admin to assign one.</p>
+    {% endif %}
   </div>
-{% elif current_user.role == 'auditor' %}
+{% elif can('export') and not can('manage_vendors') and not can('import_csv') %}
   <div class="callout reveal">
     {{ icon('lock') }}
     <p><strong>Read-only access.</strong> You can view and export records but not change them.</p>
@@ -186,7 +190,7 @@
                 <a class="vendor-cell__name" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">{{ v.name }}</a>
                 <span class="vendor-cell__meta">{{ v.category }}</span>
               </td>
-              {% if can('view_all') %}<td>{{ v.department }}</td>{% endif %}
+              {% if can('view_all') %}<td>{{ v.department.name }}</td>{% endif %}
               <td class="num figure" data-sort-value="{{ v.annual_cost }}">{{ v.annual_cost|gbp }}</td>
               <td data-sort-value="{{ v.utilisation }}">{{ utilisation(v.utilisation) }}</td>
               <td data-sort-value="{{ v.renews_in }}">

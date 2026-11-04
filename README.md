@@ -2,29 +2,37 @@
 
 Vendor cost intelligence dashboard - Flask + Jinja2, plain CSS/JS, Chart.js. All data is synthetic.
 
-**Stage 1 (this build):** base layout, design system, dashboard. Other nav pages render a placeholder.
+**Stage 2 (this build):** database, login, base layout, design system, dashboard. Other nav pages render a placeholder.
 
 ## Run
 
 ```
 pip install -r requirements.txt
+cp .env.example .env          # then set SPENDSCOPE_SECRET_KEY and SPENDSCOPE_SEED_PASSWORD
+python -m scripts.seed        # builds the database; deletes any existing data
 python app.py
 ```
 
-Open http://127.0.0.1:5057 (port 5000 is often reserved on Windows). Use **Preview as** in the top bar to see the UI for each role
-(set `SPENDSCOPE_DEMO=0` to hide it). Login is stubbed until stage 2.
+Open http://127.0.0.1:5057 (port 5000 is often reserved on Windows) and sign in with an account from
+[DATA.md](DATA.md), using the password you set as `SPENDSCOPE_SEED_PASSWORD`. Log in as a different account to see each role.
+
+To run the tests: `pip install -r requirements-dev.txt`, then `python -m pytest`.
 
 ## Structure
 
 ```
-app.py                 routes, roles/permissions, CSRF check, security headers
-data.py                synthetic vendors + risk/recoverable-spend rules
+app.py                 routes, login/logout, CSRF check, security headers
+auth.py                password checking, account lockout, safe redirects
+models.py              database tables, department-scoped vendor queries
+data.py                seed + base date, roles, synthetic data, risk/recoverable-spend rules
+scripts/seed.py        rebuilds the database from data.py
+tests/                 auth, RBAC, IDOR and data tests
 icons.py               inline SVG icon paths
 templates/
   base.html            layout shell (sidebar + topbar + flash + content)
   partials/            _sidebar, _topbar, _flash
   macros/ui.html       icon, risk_badge, kpi_card, utilisation, empty_state, flash_message, field
-  dashboard.html, placeholder.html, error.html
+  dashboard.html, login.html, placeholder.html, error.html
 static/css/app.css     design tokens + all styles
 static/js/app.js       sidebar, flash dismiss, utilisation bars, sortable tables
 static/js/dashboard.js Chart.js spend-by-category chart
@@ -49,6 +57,13 @@ static/vendor, fonts   Chart.js 4.4.7 and Inter, self-hosted
   Hiding them is not the access control: every route also checks the user's permission on the server.
 - **Department scoping is enforced on the server**, including `/vendors/<id>`. That stops one
   department owner reading another department's vendor by changing the ID in the URL (an IDOR flaw).
+- **Roles are data.** Roles and permissions are database rows and the code only checks permissions,
+  so roles can be added, removed or merged without code changes. See [DATA.md](DATA.md).
+- **Login.** Passwords are stored as scrypt hashes. A failed login gives the same message whether or not the
+  username exists, and takes the same work. Five failures lock an account for 15 minutes.
+- **Sessions.** Every route needs a login unless explicitly listed. Sessions end after 30 idle minutes,
+  login issues a new session and CSRF token, and logging out invalidates old cookies on the server.
+  `?next=` only accepts same-site paths, so it can't be used as an open redirect.
 - **Accessibility.** Skip link, landmarks, `aria-current` nav, visible `:focus-visible` rings,
   sortable headers as buttons with `aria-sort` plus a live-region announcement,
   the chart has an `aria-label` and a "View as table" fallback, and reduced motion is respected.
@@ -58,6 +73,6 @@ static/vendor, fonts   Chart.js 4.4.7 and Inter, self-hosted
 ## Assumptions
 
 - Currency GBP, UK date format, financial year 2026/27. The year-on-year trend figure is synthetic.
-- Renewal dates are offsets from today so there is always something upcoming.
+- Renewal risk is calculated from a fixed date (`data.BASE_DATE`) so results are reproducible.
 - Session cookies are HttpOnly + SameSite=Lax; set `SPENDSCOPE_SECURE_COOKIES=1` behind HTTPS and
   `SPENDSCOPE_SECRET_KEY` for a stable key.

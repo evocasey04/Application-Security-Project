@@ -7,19 +7,6 @@
   <p class="topbar__org">{{ org_name }}</p>
 
   <div class="topbar__end">
-    {% if config.DEMO_ROLE_SWITCHER %}
-      <form class="demo-switch" method="post" action="{{ url_for('demo_switch_role') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label class="demo-switch__label" for="demo-role">Preview as</label>
-        <select class="select select--sm" id="demo-role" name="role">
-          {% for key, user in demo_users.items() %}
-            <option value="{{ key }}"{% if key == current_user.role %} selected{% endif %}>{{ ROLE_LABELS[user.role] }}</option>
-          {% endfor %}
-        </select>
-        <button class="btn btn--secondary btn--sm" type="submit">Switch</button>
-      </form>
-    {% endif %}
-
     <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme">
       <span class="theme-toggle__icon theme-toggle__icon--moon">{{ icon('moon') }}</span>
       <span class="theme-toggle__icon theme-toggle__icon--sun">{{ icon('sun') }}</span>

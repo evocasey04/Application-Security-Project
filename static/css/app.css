@@ -295,6 +295,7 @@ a { color: var(--accent); }
   padding: var(--gutter);
 }
 .content:focus { outline: none; }
+.content--narrow { max-width: 720px; }
 
 /* ---------- Sidebar ---------- */
 .sidebar {
@@ -457,22 +458,6 @@ a { color: var(--accent); }
   margin-left: auto;
 }
 
-.demo-switch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 10px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface-sunken);
-}
-.demo-switch__label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
 .theme-toggle {
   display: grid;
   place-items: center;
@@ -573,6 +558,7 @@ a { color: var(--accent); }
 .btn--ghost:hover { background: var(--surface-sunken); color: var(--text); }
 
 .btn--sm { height: 32px; padding: 0 10px; font-size: 13px; }
+.btn--block { width: 100%; }
 .btn--icon { width: 38px; padding: 0; }
 .btn--icon .icon { width: 20px; height: 20px; }
 
@@ -901,8 +887,6 @@ th[aria-sort] .sort-btn .icon { opacity: 1; color: var(--accent); }
   border-color: var(--accent);
 }
 
-.select--sm { height: 30px; padding: 0 8px; font-size: 13px; }
-
 .field--error .input { border-color: var(--risk-high); }
 .field--error .input:focus-visible { outline-color: var(--risk-high-bg); }
 .field__error {
@@ -930,7 +914,8 @@ th[aria-sort] .sort-btn .icon { opacity: 1; color: var(--accent); }
 }
 
 /* Fine grid texture, faded towards the edges */
-.pulse::before {
+.pulse::before,
+.login__panel::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1184,6 +1169,63 @@ th[aria-sort] .sort-btn .icon { opacity: 1; color: var(--accent); }
 /* High-risk badges breathe gently so they're spotted first */
 .badge--high { animation: risk-pulse 2.6s ease-out infinite; }
 
+/* ---------- Login: same dark panel as the dashboard's spend pulse, beside the form ---------- */
+.login {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.login__panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 32px 48px;
+  background: linear-gradient(130deg, #0b1a33 0%, #102a50 55%, #0b3a45 100%);
+  color: #fff;
+}
+
+.login__pitch { margin: auto 0; }
+
+.login__headline {
+  max-width: 17ch;
+  font-size: clamp(30px, 3.2vw, 42px);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-shadow: 0 0 32px rgba(45, 212, 191, 0.35);
+}
+
+.login__points {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #cfe0f5;
+}
+.login__points li { display: flex; align-items: center; gap: 12px; }
+.login__points .stat__icon { flex: none; margin: 0; }
+
+.login__note { font-size: 12px; color: #9fb3d1; }
+
+.login__main {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 72px 24px;
+}
+.login__main:focus { outline: none; }
+
+.login__theme { position: absolute; top: 20px; right: 24px; }
+
+.login__form { width: 100%; max-width: 360px; }
+.login__intro { margin-bottom: 24px; }
+
 /* ---------- Motion ---------- */
 @keyframes rise {
   from { opacity: 0; transform: translateY(16px); }
@@ -1255,9 +1297,18 @@ th[aria-sort] .sort-btn .icon { opacity: 1; color: var(--accent); }
   .user__name { display: none; }
 }
 
+@media (max-width: 860px) {
+  /* The panel shrinks to a brand strip so the form is visible without scrolling. */
+  .login { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
+  .login__panel { padding: 16px 24px; }
+  .login__pitch, .login__note { display: none; }
+  .login__main { align-items: start; padding-top: 40px; }
+  .login__theme { top: 12px; right: 16px; }
+}
+
 @media (max-width: 720px) {
   .pulse__stats { grid-template-columns: minmax(0, 1fr); }
-  .topbar__org, .demo-switch__label, .topbar__logout-text { display: none; }
+  .topbar__org, .topbar__logout-text { display: none; }
   .topbar__end { gap: 8px; }
   .renewal { grid-template-columns: auto minmax(0, 1fr); }
   .renewal__side { grid-column: 2; flex-direction: row; align-items: center; justify-content: space-between; }

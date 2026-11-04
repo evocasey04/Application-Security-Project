@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, field, flash_message %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block body %}
+<div class="login">
+  <section class="login__panel" aria-labelledby="login-pitch">
+    <div class="pulse__glow" aria-hidden="true"></div>
+    <p class="brand">
+      <span class="brand__mark">{{ icon('logo') }}</span>
+      <span class="brand__name">SpendScope</span>
+    </p>
+    <div class="login__pitch">
+      <h2 class="login__headline" id="login-pitch">Know what every vendor costs before it renews.</h2>
+      <ul class="login__points">
+        <li><span class="stat__icon">{{ icon('calendar') }}</span>Catch renewals before the notice deadline passes</li>
+        <li><span class="stat__icon">{{ icon('target') }}</span>Spot spend on capacity nobody is using</li>
+        <li><span class="stat__icon">{{ icon('lock') }}</span>See only what your role allows</li>
+      </ul>
+    </div>
+    <p class="login__note">Prototype · synthetic data only</p>
+  </section>
+
+  <main id="main" class="login__main" tabindex="-1">
+    <button class="theme-toggle login__theme" type="button" data-theme-toggle aria-label="Switch to dark theme">
+      <span class="theme-toggle__icon theme-toggle__icon--moon">{{ icon('moon') }}</span>
+      <span class="theme-toggle__icon theme-toggle__icon--sun">{{ icon('sun') }}</span>
+    </button>
+
+    <div class="login__form">
+      <h1 class="page-header__title">Sign in</h1>
+      <p class="page-header__meta login__intro">Use your SpendScope account to continue.</p>
+
+      {% include "partials/_flash.html" %}
+      {% if login_failed %}
+        <div class="flash-stack">
+          {{ flash_message('error', "We couldn't sign you in. Check your username and password. Accounts lock for 15 minutes after repeated failed attempts.") }}
+        </div>
+      {% endif %}
+
+      <form method="post" action="{{ url_for('login') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+        {{ field('username', 'Username', value=username or '', required=true, autocomplete='username') }}
+        {{ field('password', 'Password', type='password', required=true, autocomplete='current-password') }}
+        <button class="btn btn--primary btn--block" type="submit">Sign in</button>
+      </form>
+    </div>
+  </main>
+</div>
+{% endblock %}

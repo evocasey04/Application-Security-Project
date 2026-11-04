@@ -1,11 +1,15 @@
-"""Synthetic placeholder data for the SpendScope UI prototype.
+"""Synthetic data definitions and business rules for SpendScope.
 
-Every vendor, person and figure here is invented. Renewal dates are stored as
-offsets from today so the dashboard always has something upcoming to show.
+Every vendor, person and figure here is invented. SEED and BASE_DATE make the
+dataset reproducible: rebuilding the database always gives the same vendors,
+and renewal risk is worked out from BASE_DATE so evidence doesn't drift daily.
 """
+import random
 from collections import defaultdict
-from dataclasses import dataclass
 from datetime import date, timedelta
+
+SEED = 4013
+BASE_DATE = date(2026, 11, 2)  # the app's "today" for all renewal calculations
 
 ORG_NAME = "Acme Holdings"
 FINANCIAL_YEAR = "2026/27"
@@ -15,29 +19,103 @@ PRIOR_YEAR_GROWTH = 0.074  # synthetic year-on-year change for the KPI trend
 # Synthetic monthly run-rate shape (oldest -> current month), scaled to the visible spend
 MONTHLY_SHAPE = [0.88, 0.91, 0.9, 0.94, 0.93, 0.97, 0.99, 0.98, 1.03, 1.06, 1.1, 1.13]
 
-DEMO_USERS = {
-    "admin": {"name": "Alex Morgan", "initials": "AM", "role": "admin", "department": None},
-    "finance": {"name": "Priya Shah", "initials": "PS", "role": "finance", "department": None},
-    "dept_owner": {"name": "Sam O'Neill", "initials": "SO", "role": "dept_owner", "department": "Engineering"},
-    "auditor": {"name": "Jordan Lee", "initials": "JL", "role": "auditor", "department": None},
+DEPARTMENTS = ["Finance", "Marketing", "IT", "Operations", "HR"]
+
+# Everything the app can check for. Routes and templates test these, never role names.
+PERMISSIONS = ["view_all", "manage_vendors", "import_csv", "export", "manage_users", "view_audit", "delete"]
+
+# To add, remove or merge roles: edit this and SEED_USERS, then rebuild with `python -m scripts.seed`.
+# A role without view_all only sees vendors in the user's own department.
+ROLES = {
+    "admin": {"label": "Admin", "permissions": set(PERMISSIONS)},
+    "finance": {"label": "Finance analyst", "permissions": {"view_all", "import_csv", "export"}},
+    "dept_owner": {"label": "Department owner", "permissions": set()},
+    "auditor": {"label": "Auditor", "permissions": {"view_all", "export", "view_audit"}},
+}
+
+# Passwords are not stored here: the seeder takes one from SPENDSCOPE_SEED_PASSWORD.
+SEED_USERS = [
+    {"username": "admin", "name": "Alex Morgan", "role": "admin", "department": None},
+    {"username": "analyst", "name": "Priya Shah", "role": "finance", "department": None},
+    {"username": "owner_fin", "name": "Sam O'Neill", "role": "dept_owner", "department": "Finance"},
+    {"username": "owner_mkt", "name": "Dana Kowalski", "role": "dept_owner", "department": "Marketing"},
+    {"username": "viewer", "name": "Jordan Lee", "role": "auditor", "department": None},
+    {"username": "locked", "name": "Robin Vale", "role": "dept_owner", "department": "Finance", "locked": True},
+]
+
+# (name, category, department, annual cost, utilisation, renews in days, auto-renew, notice days)
+CURATED_VENDORS = [
+    ("CloudHost Ltd", "Infrastructure", "IT", 184_200, 71, 142, True, 90),
+    ("DataPipe Analytics", "Data & analytics", "IT", 96_500, 38, 41, True, 60),
+    ("Ledgerly", "Finance software", "Finance", 62_000, 92, 210, False, 30),
+    ("BrightMail Pro", "Marketing", "Marketing", 48_750, 54, 58, True, 30),
+    ("SecureVault Inc", "Security", "IT", 71_300, 88, 27, True, 30),
+    ("PeopleFirst HR", "HR & payroll", "HR", 55_900, 81, 300, False, 60),
+    ("TicketDesk Cloud", "Customer support", "Operations", 33_400, 47, 19, True, 30),
+    ("CodeForge Repos", "Developer tools", "IT", 41_250, 95, 165, True, 30),
+    ("MeetSpace Video", "Collaboration", "Operations", 38_600, 63, 88, True, 60),
+    ("InsightBoard BI", "Data & analytics", "Finance", 29_800, 33, 230, False, 30),
+    ("AdReach Network", "Marketing", "Marketing", 76_000, 74, 52, False, 30),
+    ("PaperTrail Sign", "Legal & compliance", "Operations", 12_400, 58, 112, True, 30),
+    ("LogStream Monitoring", "Infrastructure", "IT", 58_900, 76, 61, True, 60),
+    ("FormFlow Surveys", "Marketing", "Marketing", 8_900, 22, 340, True, 30),
+]
+
+# Boundary cases for input-handling and risk-rule tests. An empty name is left out on
+# purpose: it isn't valid data, so it belongs in the create-vendor validation tests.
+EDGE_CASE_VENDORS = [
+    ("Exceptionally Long Vendor Name " * 6 + "Ltd", "Collaboration", "Operations", 1_200, 80, 200, False, 30),
+    ("Müller & Søn 株式会社 Ñandú", "Developer tools", "IT", 2_400, 85, 180, False, 30),
+    ("Zero Usage Trial Co", "Marketing", "Marketing", 3_100, 0, 150, True, 30),
+    ("Full Capacity Systems", "Finance software", "Finance", 3_600, 100, 150, False, 30),
+    ("Renews Today Services", "Customer support", "Operations", 2_800, 75, 0, True, 30),
+    ("Far Future Holdings", "Legal & compliance", "HR", 1_900, 90, 3650, False, 90),
+]
+
+GENERATED_VENDOR_COUNT = 46
+_NAME_FIRST = ["Amberline", "Bluequill", "Copperfen", "Driftmark", "Elmsgate", "Foxglove", "Greywick", "Hollowbrook",
+               "Ironmere", "Juniper", "Kestrelby", "Larkfield", "Moorcroft", "Nettleton", "Oakhurst", "Pinemoor"]
+_NAME_SECOND = ["Cloud", "Data", "Labs", "Systems", "Software", "Works", "Digital", "Partners"]
+_CATEGORIES_BY_DEPARTMENT = {
+    "Finance": ["Finance software", "Data & analytics", "Legal & compliance"],
+    "Marketing": ["Marketing", "Data & analytics", "Collaboration"],
+    "IT": ["Infrastructure", "Security", "Developer tools"],
+    "Operations": ["Customer support", "Collaboration", "Legal & compliance"],
+    "HR": ["HR & payroll", "Collaboration"],
 }
 
 
-@dataclass(frozen=True)
-class Vendor:
-    id: int
-    name: str
-    category: str
-    department: str
-    annual_cost: int
-    utilisation: int  # % of purchased capacity in use
-    renews_in: int  # days from today
-    auto_renew: bool
-    notice_days: int
+def generate_vendors() -> list[dict]:
+    """The full synthetic vendor list. Same SEED, same vendors, in the same order."""
+    rng = random.Random(SEED)
+    names = rng.sample([f"{a} {b}" for a in _NAME_FIRST for b in _NAME_SECOND], GENERATED_VENDOR_COUNT)
+    generated = []
+    for name in names:
+        department = rng.choice(DEPARTMENTS)
+        generated.append((
+            name,
+            rng.choice(_CATEGORIES_BY_DEPARTMENT[department]),
+            department,
+            rng.randrange(4_000, 60_000, 100),
+            rng.randint(15, 100),
+            rng.randint(3, 360),
+            rng.random() < 0.6,
+            rng.choice([30, 60, 90]),
+        ))
+
+    fields = ("name", "category", "department", "annual_cost", "utilisation", "renews_in", "auto_renew", "notice_days")
+    rows = [dict(zip(fields, row)) for row in CURATED_VENDORS + EDGE_CASE_VENDORS + generated]
+    for row in rows:
+        row["renewal_date"] = BASE_DATE + timedelta(days=row.pop("renews_in"))
+    return rows
+
+
+class VendorRules:
+    """Risk and recoverable-spend rules, shared by anything with these vendor fields."""
 
     @property
-    def renewal_date(self) -> date:
-        return date.today() + timedelta(days=self.renews_in)
+    def renews_in(self) -> int:
+        return (self.renewal_date - BASE_DATE).days
 
     @property
     def days_to_notice(self) -> int:
@@ -74,36 +152,7 @@ class Vendor:
         return "Well used, renewal not imminent"
 
 
-VENDORS = [
-    Vendor(1, "CloudHost Ltd", "Infrastructure", "Engineering", 184_200, 71, 142, True, 90),
-    Vendor(2, "DataPipe Analytics", "Data & analytics", "Engineering", 96_500, 38, 41, True, 60),
-    Vendor(3, "Ledgerly", "Finance software", "Finance", 62_000, 92, 210, False, 30),
-    Vendor(4, "BrightMail Pro", "Marketing", "Marketing", 48_750, 54, 58, True, 30),
-    Vendor(5, "SecureVault Inc", "Security", "Engineering", 71_300, 88, 27, True, 30),
-    Vendor(6, "PeopleFirst HR", "HR & payroll", "People", 55_900, 81, 300, False, 60),
-    Vendor(7, "TicketDesk Cloud", "Customer support", "Operations", 33_400, 47, 19, True, 30),
-    Vendor(8, "CodeForge Repos", "Developer tools", "Engineering", 41_250, 95, 165, True, 30),
-    Vendor(9, "MeetSpace Video", "Collaboration", "Operations", 38_600, 63, 88, True, 60),
-    Vendor(10, "InsightBoard BI", "Data & analytics", "Finance", 29_800, 33, 230, False, 30),
-    Vendor(11, "AdReach Network", "Marketing", "Marketing", 76_000, 74, 52, False, 30),
-    Vendor(12, "PaperTrail Sign", "Legal & compliance", "Operations", 12_400, 58, 112, True, 30),
-    Vendor(13, "LogStream Monitoring", "Infrastructure", "Engineering", 58_900, 76, 61, True, 60),
-    Vendor(14, "FormFlow Surveys", "Marketing", "Marketing", 8_900, 22, 340, True, 30),
-]
-
-
-def vendors_for(user: dict) -> list[Vendor]:
-    """Vendors the user may see: department owners are scoped to their own department."""
-    if user["role"] == "dept_owner":
-        return [v for v in VENDORS if v.department == user["department"]]
-    return list(VENDORS)
-
-
-def get_vendor_for(user: dict, vendor_id: int) -> Vendor | None:
-    return next((v for v in vendors_for(user) if v.id == vendor_id), None)
-
-
-def summarise(vendors: list[Vendor]) -> dict:
+def summarise(vendors: list) -> dict:
     total = sum(v.annual_cost for v in vendors)
 
     by_category = defaultdict(int)
@@ -114,8 +163,7 @@ def summarise(vendors: list[Vendor]) -> dict:
     renewals = sorted((v for v in vendors if 0 <= v.renews_in <= RENEWAL_WINDOW_DAYS), key=lambda v: v.renews_in)
     flagged = [v for v in vendors if v.recoverable]
 
-    today = date.today()
-    months = [(today.month - i - 1) % 12 + 1 for i in reversed(range(12))]
+    months = [(BASE_DATE.month - i - 1) % 12 + 1 for i in reversed(range(12))]
     scale = total / sum(MONTHLY_SHAPE)
 
     return {
