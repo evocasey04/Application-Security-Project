@@ -73,14 +73,58 @@
 
 
 {# Form field with label, hint and validation error wired up via aria-describedby. #}
-{% macro field(id, label, type='text', value='', hint=none, error=none, required=false) -%}
+{% macro field(id, label, type='text', value='', hint=none, error=none, required=false, attrs={}) -%}
 <div class="field{% if error %} field--error{% endif %}">
   <label class="field__label" for="{{ id }}">{{ label }}{% if required %} <span class="field__req" aria-hidden="true">*</span>{% endif %}</label>
   {% if hint %}<p class="field__hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}
   <input class="input" id="{{ id }}" name="{{ id }}" type="{{ type }}" value="{{ value }}"
+    {%- for name, val in attrs.items() %} {{ name }}="{{ val }}"{% endfor %}
     {%- if required %} required{% endif %}
     {%- if error %} aria-invalid="true"{% endif %}
     {%- if hint or error %} aria-describedby="{% if hint %}{{ id }}-hint{% endif %}{% if hint and error %} {% endif %}{% if error %}{{ id }}-error{% endif %}"{% endif %}>
   {% if error %}<p class="field__error" id="{{ id }}-error">{{ icon('alert-circle') }}{{ error }}</p>{% endif %}
 </div>
+{%- endmacro %}
+
+
+{# Select with the same label / hint / error wiring as field(). options is a list of strings. #}
+{% macro select_field(id, label, options, value='', hint=none, error=none, required=false, placeholder='Choose...') -%}
+<div class="field{% if error %} field--error{% endif %}">
+  <label class="field__label" for="{{ id }}">{{ label }}{% if required %} <span class="field__req" aria-hidden="true">*</span>{% endif %}</label>
+  {% if hint %}<p class="field__hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}
+  <select class="select" id="{{ id }}" name="{{ id }}"
+    {%- if required %} required{% endif %}
+    {%- if error %} aria-invalid="true"{% endif %}
+    {%- if hint or error %} aria-describedby="{% if hint %}{{ id }}-hint{% endif %}{% if hint and error %} {% endif %}{% if error %}{{ id }}-error{% endif %}"{% endif %}>
+    <option value="">{{ placeholder }}</option>
+    {% for option in options %}
+      <option value="{{ option }}"{% if option == value %} selected{% endif %}>{{ option }}</option>
+    {% endfor %}
+  </select>
+  {% if error %}<p class="field__error" id="{{ id }}-error">{{ icon('alert-circle') }}{{ error }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+
+{% macro checkbox_field(id, label, checked=false, hint=none) -%}
+<div class="field field--check">
+  <input class="check" id="{{ id }}" name="{{ id }}" type="checkbox"{% if checked %} checked{% endif %}
+    {%- if hint %} aria-describedby="{{ id }}-hint"{% endif %}>
+  <div>
+    <label class="field__label" for="{{ id }}">{{ label }}</label>
+    {% if hint %}<p class="field__hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+
+{# Auto-renew notice deadline, highlighted when close or already missed. #}
+{% macro notice_chip(v) -%}
+{%- if v.notice_status == 'due' -%}
+<span class="notice notice--due">{{ icon('bell') }}<span>Notice due <time datetime="{{ v.notice_date.isoformat() }}">{{ v.notice_date|dmy }}</time> · {{ v.days_to_notice }} {{ 'day' if v.days_to_notice == 1 else 'days' }} left</span></span>
+{%- elif v.notice_status == 'missed' -%}
+<span class="notice notice--missed">{{ icon('refresh') }}<span>Notice window passed · will auto-renew</span></span>
+{%- elif v.auto_renew -%}
+<span class="notice">{{ icon('refresh') }}<span>Auto-renews · notice by <time datetime="{{ v.notice_date.isoformat() }}">{{ v.notice_date|dmy }}</time></span></span>
+{%- endif -%}
 {%- endmacro %}

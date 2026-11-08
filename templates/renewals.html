@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, risk_badge, kpi_card, countdown_ring, notice_chip, empty_state %}
+
+{% block title %}Renewals{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/filters.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<header class="page-header reveal">
+  <div>
+    <h1 class="page-header__title">Renewals</h1>
+    <p class="page-header__meta">{{ scope }} · grouped by how soon each contract renews</p>
+  </div>
+  {% if can('export') %}
+    <div class="page-header__actions">
+      <a class="btn btn--secondary" href="{{ url_for('export_report') }}">{{ icon('download') }}Export report</a>
+    </div>
+  {% endif %}
+</header>
+
+{% if current_user.role == 'dept_owner' %}
+  <div class="callout reveal">
+    {{ icon('info') }}
+    <p>You're seeing renewals for the <strong>{{ current_user.department }}</strong> department only.</p>
+  </div>
+{% endif %}
+
+<div class="kpi-grid reveal">
+  {% call kpi_card('Renewals in ' ~ horizon ~ ' days', upcoming_count, 'calendar') %}
+    {{ upcoming_value|gbp }} in annual contract value
+  {% endcall %}
+  {% call kpi_card('High risk', high_count, 'alert-triangle', 'high' if high_count else '') %}
+    Renewing soon while under-used
+  {% endcall %}
+  {% call kpi_card('Notice deadlines in ' ~ notice_window ~ ' days', notices|length, 'bell', 'flag' if notices else '') %}
+    {%- if missed_count %}{{ missed_count }} already passed, will auto-renew{% else %}Cancel before these to avoid auto-renewal{% endif -%}
+  {% endcall %}
+  {% call kpi_card('Recoverable at renewal', upcoming_recoverable|gbp, 'target') %}
+    Unused spend renewing in the next {{ horizon }} days
+  {% endcall %}
+</div>
+
+{% if notices %}
+  <section class="card notice-strip reveal" aria-labelledby="notices-title">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title" id="notices-title">{{ icon('bell') }}Act before these notice deadlines</h2>
+        <p class="card__subtitle">These contracts auto-renew unless notice is given by the date shown</p>
+      </div>
+    </header>
+    <ul class="notice-strip__list">
+      {% for v in notices %}
+        <li class="notice-strip__item">
+          <span class="notice-strip__days figure">{{ v.days_to_notice }}<small>{{ 'day' if v.days_to_notice == 1 else 'days' }}</small></span>
+          <div>
+            <a class="renewal__name" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">{{ v.name }}</a>
+            <p class="renewal__meta">Notice by <time datetime="{{ v.notice_date.isoformat() }}">{{ v.notice_date|dmy }}</time> · {{ v.utilisation }}% used · {{ v.annual_cost|gbp }}</p>
+          </div>
+          {{ risk_badge(v.risk) }}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+<section class="card reveal" aria-labelledby="board-title">
+  <header class="card__header card__header--wrap">
+    <div>
+      <h2 class="card__title" id="board-title">Renewal timeline</h2>
+      <p class="card__subtitle">{{ shown_count }} {{ 'contract' if shown_count == 1 else 'contracts' }} · ring fills as the date gets closer</p>
+    </div>
+    <form class="filters filters--inline" method="get" action="{{ url_for('renewals') }}" data-autosubmit>
+      <label class="sr-only" for="f-risk">Renewal risk</label>
+      <select class="select" id="f-risk" name="risk">
+        <option value="">Any risk</option>
+        {% for key in ['high', 'medium', 'low'] %}<option value="{{ key }}"{% if key == filters.risk %} selected{% endif %}>{{ RISK_META[key].label }} risk</option>{% endfor %}
+      </select>
+      <label class="toggle">
+        <input class="check" type="checkbox" name="auto_renew" value="1"{% if filters.auto_renew %} checked{% endif %}>
+        Auto-renew only
+      </label>
+      <button class="btn btn--secondary" type="submit" data-autosubmit-hide>Apply</button>
+      {% if filtered %}<a class="btn btn--ghost" href="{{ url_for('renewals') }}">Clear</a>{% endif %}
+    </form>
+  </header>
+
+  {% if shown_count %}
+    <div class="board" role="list" aria-label="Renewals grouped by time window">
+      {% for col in columns %}
+        <section class="board__col board__col--{{ col.key }}" role="listitem" aria-labelledby="col-{{ col.key }}">
+          <header class="board__head">
+            <h3 class="board__title" id="col-{{ col.key }}">{{ col.label }}</h3>
+            <span class="board__count">{{ col.vendors|length }}</span>
+          </header>
+          <p class="board__meta">
+            {{ col.value|gbp }}
+            {%- if col.high %} · <span class="board__alert">{{ icon('alert-triangle') }}{{ col.high }} high risk</span>{% endif %}
+          </p>
+
+          {% if col.vendors %}
+            <ul class="board__list">
+              {% for v in col.vendors %}
+                <li class="board-card board-card--{{ v.risk }}{% if v.notice_status == 'due' %} board-card--notice{% endif %}">
+                  <div class="board-card__top">
+                    {{ countdown_ring([v.renews_in, 0]|max, horizon, v.risk) }}
+                    <div class="board-card__main">
+                      <a class="renewal__name" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">{{ v.name }}</a>
+                      <p class="renewal__meta">
+                        <span class="sr-only">Renews {% if v.renews_in < 0 %}{{ -v.renews_in }} days ago{% else %}in {{ v.renews_in }} days{% endif %}, on </span><time datetime="{{ v.renewal_date.isoformat() }}">{{ v.renewal_date|dmy }}</time>
+                        {%- if can('view_all') %} · {{ v.department }}{% endif %}
+                      </p>
+                    </div>
+                  </div>
+                  <p class="renewal__reason">{{ v.risk_reason }}</p>
+                  {% if v.auto_renew %}<p class="board-card__notice">{{ notice_chip(v) }}</p>{% endif %}
+                  <div class="board-card__foot">
+                    <span class="renewal__cost figure">{{ v.annual_cost|gbp }}</span>
+                    {{ risk_badge(v.risk) }}
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="board__empty">Nothing renews in this window.</p>
+          {% endif %}
+        </section>
+      {% endfor %}
+    </div>
+  {% elif filtered %}
+    {% call empty_state('calendar', 'No renewals match', 'Try a different risk level, or clear the filters.') %}
+      <a class="btn btn--secondary" href="{{ url_for('renewals') }}">Clear filters</a>
+    {% endcall %}
+  {% else %}
+    {% call empty_state('calendar', 'No renewals to show', 'Vendors you add will appear here, grouped by when they renew.') %}
+      {% if can('manage_vendors') %}<a class="btn btn--primary" href="{{ url_for('vendor_new') }}">{{ icon('plus') }}Add vendor</a>{% endif %}
+    {% endcall %}
+  {% endif %}
+</section>
+{% endblock %}

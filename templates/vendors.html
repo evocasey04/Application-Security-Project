@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, risk_badge, utilisation, empty_state %}
+
+{% block title %}Vendors{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/filters.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<header class="page-header reveal">
+  <div>
+    <h1 class="page-header__title">Vendors</h1>
+    <p class="page-header__meta">
+      {{ total_count }} {{ 'contract' if total_count == 1 else 'contracts' }}
+      · {{ 'All departments' if can('view_all') else current_user.department ~ ' department' }}
+    </p>
+  </div>
+  <div class="page-header__actions">
+    {% if can('import_csv') %}
+      <a class="btn btn--secondary" href="{{ url_for('import_csv') }}">{{ icon('upload') }}Import CSV</a>
+    {% endif %}
+    {% if can('manage_vendors') %}
+      <a class="btn btn--primary" href="{{ url_for('vendor_new') }}">{{ icon('plus') }}Add vendor</a>
+    {% endif %}
+  </div>
+</header>
+
+{% if current_user.role == 'dept_owner' %}
+  <div class="callout reveal">
+    {{ icon('info') }}
+    <p>You're seeing vendors for the <strong>{{ current_user.department }}</strong> department only.</p>
+  </div>
+{% elif current_user.role == 'auditor' %}
+  <div class="callout reveal">
+    {{ icon('lock') }}
+    <p><strong>Read-only access.</strong> You can view and export records but not change them.</p>
+  </div>
+{% endif %}
+
+<section class="card reveal" aria-labelledby="vendors-title">
+  <header class="card__header">
+    <div>
+      <h2 class="card__title" id="vendors-title">All vendors</h2>
+      <p class="card__subtitle">
+        Showing {{ vendors|length }} of {{ total_count }}
+        · {{ results_cost|gbp }} a year
+        {%- if results_recoverable %} · {{ results_recoverable|gbp }} recoverable{% endif %}
+      </p>
+    </div>
+  </header>
+
+  <form class="filters" method="get" action="{{ url_for('vendors') }}" role="search" data-autosubmit>
+    <div class="filters__search">
+      <label class="sr-only" for="q">Search vendors by name</label>
+      {{ icon('search') }}
+      <input class="input" id="q" name="q" type="search" value="{{ filters.q }}" placeholder="Search by name" maxlength="80">
+    </div>
+    <div class="filters__group">
+      <label class="sr-only" for="f-category">Category</label>
+      <select class="select" id="f-category" name="category">
+        <option value="">All categories</option>
+        {% for c in categories %}<option value="{{ c }}"{% if c == filters.category %} selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+      {% if can('view_all') %}
+        <label class="sr-only" for="f-department">Department</label>
+        <select class="select" id="f-department" name="department">
+          <option value="">All departments</option>
+          {% for d in departments %}<option value="{{ d }}"{% if d == filters.department %} selected{% endif %}>{{ d }}</option>{% endfor %}
+        </select>
+      {% endif %}
+      <label class="sr-only" for="f-risk">Renewal risk</label>
+      <select class="select" id="f-risk" name="risk">
+        <option value="">Any risk</option>
+        {% for key in ['high', 'medium', 'low'] %}<option value="{{ key }}"{% if key == filters.risk %} selected{% endif %}>{{ RISK_META[key].label }} risk</option>{% endfor %}
+      </select>
+      <button class="btn btn--secondary" type="submit" data-autosubmit-hide>Apply</button>
+      {% if filtered %}<a class="btn btn--ghost" href="{{ url_for('vendors') }}">Clear</a>{% endif %}
+    </div>
+  </form>
+
+  {% if vendors %}
+    <div class="table-wrap">
+      <table class="table table--interactive" data-sortable>
+        <caption class="sr-only">Vendors with annual cost, utilisation, recoverable spend, renewal date and renewal risk</caption>
+        <thead>
+          <tr>
+            <th scope="col" data-sort-type="text" aria-sort="ascending"><button class="sort-btn" type="button">Vendor {{ icon('sort') }}</button></th>
+            {% if can('view_all') %}
+              <th scope="col" data-sort-type="text"><button class="sort-btn" type="button">Department {{ icon('sort') }}</button></th>
+            {% endif %}
+            <th scope="col" class="num" data-sort-type="number" data-sort-first="descending"><button class="sort-btn" type="button">Annual cost {{ icon('sort') }}</button></th>
+            <th scope="col" data-sort-type="number"><button class="sort-btn" type="button">Utilisation {{ icon('sort') }}</button></th>
+            <th scope="col" class="num" data-sort-type="number" data-sort-first="descending"><button class="sort-btn" type="button">Recoverable {{ icon('sort') }}</button></th>
+            <th scope="col" data-sort-type="number"><button class="sort-btn" type="button">Renews {{ icon('sort') }}</button></th>
+            <th scope="col" data-sort-type="number" data-sort-first="descending"><button class="sort-btn" type="button">Renewal risk {{ icon('sort') }}</button></th>
+            {% if can('manage_vendors') %}<th scope="col"><span class="sr-only">Actions</span></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in vendors %}
+            <tr>
+              <td data-sort-value="{{ v.name }}">
+                <a class="vendor-cell__name" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">{{ v.name }}</a>
+                <span class="vendor-cell__meta">{{ v.category }}</span>
+              </td>
+              {% if can('view_all') %}<td>{{ v.department }}</td>{% endif %}
+              <td class="num figure" data-sort-value="{{ v.annual_cost }}">{{ v.annual_cost|gbp }}</td>
+              <td data-sort-value="{{ v.utilisation }}">{{ utilisation(v.utilisation) }}</td>
+              <td class="num figure{% if not v.recoverable %} is-muted{% endif %}" data-sort-value="{{ v.recoverable }}">{{ v.recoverable|gbp if v.recoverable else '—' }}</td>
+              <td data-sort-value="{{ v.renews_in }}">
+                <time datetime="{{ v.renewal_date.isoformat() }}">{{ v.renewal_date|dmy }}</time>
+                <span class="vendor-cell__meta">
+                  {%- if v.renews_in < 0 %}{{ -v.renews_in }} days ago{% else %}in {{ v.renews_in }} days{% endif %}
+                  {%- if v.notice_status == 'due' %} · <span class="vendor-cell__flag">{{ icon('bell') }}notice due</span>{% endif %}
+                </span>
+              </td>
+              <td data-sort-value="{{ RISK_META[v.risk].rank }}">{{ risk_badge(v.risk) }}</td>
+              {% if can('manage_vendors') %}
+                <td class="row-actions">
+                  <a class="btn btn--ghost btn--icon btn--sm" href="{{ url_for('vendor_edit', vendor_id=v.id) }}" aria-label="Edit {{ v.name }}" title="Edit">{{ icon('edit') }}</a>
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="sr-only" aria-live="polite" data-sort-status></p>
+    </div>
+    <footer class="card__footer card__footer--note">
+      <span class="util-legend" aria-hidden="true"><span class="util__track"><span class="util__bar util__bar--legend"></span></span></span>
+      The tick on each bar marks the {{ threshold }}% utilisation line. Spend below it counts as recoverable.
+    </footer>
+  {% elif filtered %}
+    {% call empty_state('search', 'No vendors match', 'Try a different name, or clear the filters to see every vendor.') %}
+      <a class="btn btn--secondary" href="{{ url_for('vendors') }}">Clear filters</a>
+    {% endcall %}
+  {% else %}
+    {% call empty_state('building', 'No vendors yet', 'Vendors you add or import will appear here with their cost, usage and renewal risk.') %}
+      {% if can('manage_vendors') %}<a class="btn btn--primary" href="{{ url_for('vendor_new') }}">{{ icon('plus') }}Add vendor</a>{% endif %}
+    {% endcall %}
+  {% endif %}
+</section>
+{% endblock %}

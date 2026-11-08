@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, risk_badge, utilisation, kpi_card, countdown_ring, notice_chip %}
+
+{% block title %}{{ v.name }}{% endblock %}
+
+{% block content %}
+<nav class="crumbs reveal" aria-label="Breadcrumb">
+  <a class="link link--back" href="{{ url_for('vendors') }}">{{ icon('arrow-left') }}Vendors</a>
+</nav>
+
+<header class="page-header reveal">
+  <div>
+    <p class="page-header__eyebrow">{{ v.category }}</p>
+    <h1 class="page-header__title">{{ v.name }}</h1>
+    <p class="page-header__meta">{{ v.department }} department · {{ risk_badge(v.risk) }}</p>
+  </div>
+  <div class="page-header__actions">
+    {% if can('manage_vendors') %}
+      <a class="btn btn--secondary" href="{{ url_for('vendor_edit', vendor_id=v.id) }}">{{ icon('edit') }}Edit</a>
+    {% endif %}
+    {% if can('delete') %}
+      <a class="btn btn--danger" href="{{ url_for('vendor_delete', vendor_id=v.id) }}">{{ icon('trash') }}Delete</a>
+    {% endif %}
+  </div>
+</header>
+
+<div class="kpi-grid reveal">
+  {% call kpi_card('Annual cost', v.annual_cost|gbp, 'wallet') %}Contract value per year{% endcall %}
+  {% call kpi_card('Utilisation', v.utilisation ~ '%', 'target') %}
+    {%- if v.underused %}Below the {{ threshold }}% line{% else %}At or above the {{ threshold }}% line{% endif -%}
+  {% endcall %}
+  {% call kpi_card('Recoverable spend', v.recoverable|gbp if v.recoverable else '£0', 'trend-up', 'flag' if v.recoverable else '') %}
+    {%- if v.recoverable %}Unused share of the annual cost{% else %}Nothing flagged{% endif -%}
+  {% endcall %}
+  {% call kpi_card('Renews', v.renewal_date|dmy, 'calendar') %}
+    {%- if v.renews_in < 0 %}{{ -v.renews_in }} days ago{% else %}In {{ v.renews_in }} days{% endif -%}
+  {% endcall %}
+</div>
+
+<div class="detail-grid">
+  <section class="card reveal" aria-labelledby="contract-title">
+    <header class="card__header">
+      <h2 class="card__title" id="contract-title">Contract</h2>
+    </header>
+    <dl class="facts">
+      <div class="facts__row"><dt>Vendor</dt><dd>{{ v.name }}</dd></div>
+      <div class="facts__row"><dt>Category</dt><dd>{{ v.category }}</dd></div>
+      <div class="facts__row"><dt>Owning department</dt><dd>{{ v.department }}</dd></div>
+      <div class="facts__row"><dt>Annual cost</dt><dd class="figure">{{ v.annual_cost|gbp }}</dd></div>
+      <div class="facts__row"><dt>Utilisation</dt><dd>{{ utilisation(v.utilisation) }}</dd></div>
+      <div class="facts__row"><dt>Renewal date</dt><dd><time datetime="{{ v.renewal_date.isoformat() }}">{{ v.renewal_date|dmy }}</time></dd></div>
+      <div class="facts__row"><dt>Auto-renews</dt><dd>{{ 'Yes' if v.auto_renew else 'No' }}</dd></div>
+      <div class="facts__row"><dt>Notice period</dt><dd>{{ v.notice_days }} days</dd></div>
+      {% if v.auto_renew %}
+        <div class="facts__row"><dt>Notice deadline</dt><dd><time datetime="{{ v.notice_date.isoformat() }}">{{ v.notice_date|dmy }}</time></dd></div>
+      {% endif %}
+    </dl>
+  </section>
+
+  <section class="card reveal" aria-labelledby="risk-title">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title" id="risk-title">Renewal risk</h2>
+        <p class="card__subtitle">Rule-based, from renewal timing and utilisation</p>
+      </div>
+      <a class="link" href="{{ url_for('renewals') }}">Timeline</a>
+    </header>
+    <div class="card__body risk-panel">
+      <div class="risk-panel__head">
+        {{ countdown_ring([v.renews_in, 0]|max, horizon, v.risk) }}
+        <div>
+          {{ risk_badge(v.risk) }}
+          <p class="risk-panel__reason">{{ v.risk_reason }}</p>
+        </div>
+      </div>
+      {% if v.auto_renew %}<p>{{ notice_chip(v) }}</p>{% endif %}
+      <ul class="rules">
+        <li><strong>High</strong> when it renews within 60 days, or the auto-renew notice deadline is within 30 days, <em>and</em> utilisation is under {{ threshold }}%.</li>
+        <li><strong>Medium</strong> when it renews within 120 days, or utilisation is under {{ threshold }}%.</li>
+        <li><strong>Low</strong> otherwise.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+{% endblock %}
