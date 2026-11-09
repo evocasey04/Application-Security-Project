@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon %}
+
+{% block title %}Users{% endblock %}
+
+{% block content %}
+<header class="page-header reveal">
+  <div>
+    <p class="page-header__eyebrow">Account access</p>
+    <h1 class="page-header__title">Users</h1>
+    <p class="page-header__meta">Manage who can view, edit and export spend data</p>
+  </div>
+  <div class="page-header__actions">
+    <a class="btn btn--secondary" href="#">{{ icon('download') }}Export list</a>
+    <a class="btn btn--primary" href="#">{{ icon('plus') }}Add user</a>
+  </div>
+</header>
+
+<section class="panel-grid reveal" aria-label="User summary overview">
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('users') }}</span>
+    <div>
+      <p class="mini-stat__label">Total users</p>
+      <p class="mini-stat__value figure">{{ users|length }}</p>
+    </div>
+  </article>
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('check-circle') }}</span>
+    <div>
+      <p class="mini-stat__label">Active</p>
+      <p class="mini-stat__value figure">{{ users | selectattr('status', 'equalto', 'Active') | list | length }}</p>
+    </div>
+  </article>
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('lock') }}</span>
+    <div>
+      <p class="mini-stat__label">Read-only</p>
+      <p class="mini-stat__value figure">{{ users | selectattr('status', 'equalto', 'Read-only') | list | length }}</p>
+    </div>
+  </article>
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('alert-circle') }}</span>
+    <div>
+      <p class="mini-stat__label">Pending</p>
+      <p class="mini-stat__value figure">{{ users | selectattr('status', 'equalto', 'Pending') | list | length }}</p>
+    </div>
+  </article>
+</section>
+
+<section class="card reveal" aria-labelledby="user-table-title">
+  <header class="card__header">
+    <div>
+      <h2 class="card__title" id="user-table-title">Users and organisation access</h2>
+      <p class="card__subtitle">Role-based access is enforced in the app, not just hidden in the interface</p>
+    </div>
+  </header>
+
+  <div class="table-wrap">
+    <table class="table table--interactive">
+      <thead>
+        <tr>
+          <th scope="col">User</th>
+          <th scope="col">Role</th>
+          <th scope="col">Department</th>
+          <th scope="col">Status</th>
+          <th scope="col">Last login</th>
+          <th scope="col">Location</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for user in users %}
+        <tr>
+          <td>
+            <div class="user-cell">
+              <span class="avatar avatar--small" aria-hidden="true">{{ user.initials }}</span>
+              <div>
+                <div class="user-cell__name">{{ user.name }}</div>
+                <div class="user-cell__meta">{{ user.email }}</div>
+              </div>
+            </div>
+          </td>
+          <td><span class="status-pill status-pill--{{ user.role }}">{{ ROLE_LABELS[user.role] }}</span></td>
+          <td>{{ user.department }}</td>
+          <td>
+            {% if user.status == 'Active' %}
+              <span class="status-dot status-dot--success">Active</span>
+            {% elif user.status == 'Read-only' %}
+              <span class="status-dot status-dot--neutral">Read-only</span>
+            {% else %}
+              <span class="status-dot status-dot--warning">{{ user.status }}</span>
+            {% endif %}
+          </td>
+          <td>{{ user.last_login }}</td>
+          <td>{{ user.location }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -50,9 +50,6 @@ PLACEHOLDERS = [
     ("/vendors", "vendors", "Vendors", None),
     ("/vendors/new", "vendor_new", "Add vendor", "manage_vendors"),
     ("/renewals", "renewals", "Renewal timeline", None),
-    ("/import", "import_csv", "Import CSV", "import_csv"),
-    ("/users", "users", "User management", "manage_users"),
-    ("/audit", "audit_log", "Audit log", "view_audit"),
     ("/reports/export", "export_report", "Export report", "export"),
 ]
 
@@ -183,6 +180,38 @@ def create_app():
         if vendor is None:
             abort(404)
         return render_template("placeholder.html", page_title=vendor.name)
+
+    @app.get("/import_csv")
+    @app.get("/import")
+    @app.post("/import_csv")
+    def import_csv():
+        require("import_csv")
+        if request.method == "POST":
+            file_name = request.form.get("file_name") or "spend_import.csv"
+            flash(f"{file_name} was queued for validation and import.", "success")
+            return redirect(url_for("import_csv"))
+
+        recent_sources = [
+            {"name": "vendor_master_2026-11-09.csv", "status": "Validated", "rows": 1428, "time": "Today, 09:15"},
+            {"name": "finance_spend_snapshot.csv", "status": "Imported", "rows": 975, "time": "Yesterday, 14:40"},
+            {"name": "renewal_changes_2026-11-08.csv", "status": "Warnings", "rows": 312, "time": "Fri, 14:00"},
+        ]
+        return render_template(
+            "import_csv.html",
+            recent_sources=recent_sources,
+            preview_rows=data.VENDORS[:5],
+        )
+
+    @app.get("/users")
+    def users():
+        require("manage_users")
+        return render_template("users.html", users=data.USER_DIRECTORY)
+
+    @app.get("/audit_log")
+    @app.get("/audit")
+    def audit_log():
+        require("view_audit")
+        return render_template("audit_log.html", events=data.AUDIT_LOG)
 
     def make_placeholder(title, permission):
         def view():

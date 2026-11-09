@@ -22,6 +22,24 @@ DEMO_USERS = {
     "auditor": {"name": "Jordan Lee", "initials": "JL", "role": "auditor", "department": None},
 }
 
+USER_DIRECTORY = [
+    {"name": "Alex Morgan", "initials": "AM", "email": "alex.morgan@acmeholding.co", "role": "admin", "department": "Operations", "status": "Active", "last_login": "Today, 08:42", "location": "London"},
+    {"name": "Priya Shah", "initials": "PS", "email": "priya.shah@acmeholding.co", "role": "finance", "department": "Finance", "status": "Active", "last_login": "Today, 07:15", "location": "Birmingham"},
+    {"name": "Sam O'Neill", "initials": "SO", "email": "sam.oneill@acmeholding.co", "role": "dept_owner", "department": "Engineering", "status": "Active", "last_login": "Yesterday, 17:30", "location": "Manchester"},
+    {"name": "Jordan Lee", "initials": "JL", "email": "jordan.lee@acmeholding.co", "role": "auditor", "department": "Risk & Compliance", "status": "Read-only", "last_login": "Yesterday, 13:41", "location": "Remote"},
+    {"name": "Maria Chen", "initials": "MC", "email": "maria.chen@acmeholding.co", "role": "finance", "department": "Finance", "status": "Active", "last_login": "Mon, 09:06", "location": "Leeds"},
+    {"name": "Olivia Grant", "initials": "OG", "email": "olivia.grant@acmeholding.co", "role": "dept_owner", "department": "Operations", "status": "Pending", "last_login": "Never", "location": "Edinburgh"},
+]
+
+AUDIT_LOG = [
+    {"time": "2026-11-09 09:17", "user": "Alex Morgan", "action": "Imported CSV", "object": "vendor_master_2026-11-09.csv", "status": "Success", "department": "Finance"},
+    {"time": "2026-11-09 08:51", "user": "Priya Shah", "action": "Exported report", "object": "annual-spend-2026.pdf", "status": "Success", "department": "Finance"},
+    {"time": "2026-11-09 08:12", "user": "Sam O'Neill", "action": "Updated vendor", "object": "CloudHost Ltd", "status": "Approved", "department": "Engineering"},
+    {"time": "2026-11-08 16:32", "user": "Jordan Lee", "action": "Reviewed audit trail", "object": "Renewal risk ", "status": "Viewed", "department": "Risk & Compliance"},
+    {"time": "2026-11-07 15:09", "user": "Alex Morgan", "action": "Reset MFA", "object": "Olivia Grant", "status": "Security", "department": "Operations"},
+    {"time": "2026-11-07 13:24", "user": "Maria Chen", "action": "Submitted forecast", "object": "Q4 forecast.xlsx", "status": "Success", "department": "Finance"},
+]
+
 
 @dataclass(frozen=True)
 class Vendor:
