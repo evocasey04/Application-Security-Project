@@ -45,9 +45,6 @@ NAV = [
 
 # Pages built in later stages: (rule, endpoint, title, required permission)
 PLACEHOLDERS = [
-    ("/import", "import_csv", "Import CSV", "import_csv"),
-    ("/users", "users", "User management", "manage_users"),
-    ("/audit", "audit_log", "Audit log", "view_audit"),
     ("/reports/export", "export_report", "Export report", "export"),
 ]
 
@@ -183,7 +180,11 @@ def create_app(config=None):
     app.config.update(config or {})
     db.init_app(app)
 
-    app.jinja_env.globals.update(ICONS=ICONS, RISK_META=RISK_META)
+    app.jinja_env.globals.update(
+        ICONS=ICONS,
+        RISK_META=RISK_META,
+        ROLE_LABELS={key: role["label"] for key, role in data.ROLES.items()},
+    )
     app.jinja_env.filters["gbp"] = lambda value: f"£{value:,.0f}"
     app.jinja_env.filters["dmy"] = lambda d: f"{d.day} {d:%b %Y}"
 
@@ -409,6 +410,38 @@ def create_app(config=None):
             notice_window=data.NOTICE_WARNING_DAYS,
             scope=scope_label(),
         )
+
+    @app.get("/import_csv")
+    @app.get("/import")
+    @app.post("/import_csv")
+    def import_csv():
+        require("import_csv")
+        if request.method == "POST":
+            file_name = request.form.get("file_name") or "spend_import.csv"
+            flash(f"{file_name} was queued for validation and import.", "success")
+            return redirect(url_for("import_csv"))
+
+        recent_sources = [
+            {"name": "vendor_master_2026-11-09.csv", "status": "Validated", "rows": 1428, "time": "Today, 09:15"},
+            {"name": "finance_spend_snapshot.csv", "status": "Imported", "rows": 975, "time": "Yesterday, 14:40"},
+            {"name": "renewal_changes_2026-11-08.csv", "status": "Warnings", "rows": 312, "time": "Fri, 14:00"},
+        ]
+        return render_template(
+            "import_csv.html",
+            recent_sources=recent_sources,
+            preview_rows=vendors_for(g.user)[:5],
+        )
+
+    @app.get("/users")
+    def users():
+        require("manage_users")
+        return render_template("users.html", users=data.USER_DIRECTORY)
+
+    @app.get("/audit_log")
+    @app.get("/audit")
+    def audit_log():
+        require("view_audit")
+        return render_template("audit_log.html", events=data.AUDIT_LOG)
 
     def make_placeholder(title, permission):
         def view():

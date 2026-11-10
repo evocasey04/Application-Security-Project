@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon %}
+
+{% block title %}Audit log{% endblock %}
+
+{% block content %}
+<header class="page-header reveal">
+  <div>
+    <p class="page-header__eyebrow">Security and compliance</p>
+    <h1 class="page-header__title">Audit log</h1>
+    <p class="page-header__meta">Recent activity across vendor, access and financial controls</p>
+  </div>
+  <div class="page-header__actions">
+    <a class="btn btn--secondary" href="#">{{ icon('download') }}Export log</a>
+    <a class="btn btn--primary" href="{{ url_for('dashboard') }}">{{ icon('dashboard') }}Dashboard</a>
+  </div>
+</header>
+
+<section class="panel-grid reveal" aria-label="Audit summary overview">
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('audit') }}</span>
+    <div>
+      <p class="mini-stat__label">Events today</p>
+      <p class="mini-stat__value figure">{{ events|length }}</p>
+    </div>
+  </article>
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('alert-circle') }}</span>
+    <div>
+      <p class="mini-stat__label">Security alerts</p>
+      <p class="mini-stat__value figure">02</p>
+    </div>
+  </article>
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('check-circle') }}</span>
+    <div>
+      <p class="mini-stat__label">Approved actions</p>
+      <p class="mini-stat__value figure">{{ events | selectattr('status', 'in', ['Approved','Success']) | list | length }}</p>
+    </div>
+  </article>
+  <article class="card mini-stat">
+    <span class="mini-stat__icon">{{ icon('clock') }}</span>
+    <div>
+      <p class="mini-stat__label">Last reviewed</p>
+      <p class="mini-stat__value figure">09:18</p>
+    </div>
+  </article>
+</section>
+
+<section class="card reveal" aria-labelledby="audit-table-title">
+  <header class="card__header">
+    <div>
+      <h2 class="card__title" id="audit-table-title">Recent activity</h2>
+      <p class="card__subtitle">Complete log of changes, exports and access events captured by the application</p>
+    </div>
+  </header>
+
+  <div class="table-wrap">
+    <table class="table table--interactive">
+      <thead>
+        <tr>
+          <th scope="col">Time</th>
+          <th scope="col">User</th>
+          <th scope="col">Action</th>
+          <th scope="col">Object</th>
+          <th scope="col">Department</th>
+          <th scope="col">Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for event in events %}
+        <tr>
+          <td>{{ event.time }}</td>
+          <td>{{ event.user }}</td>
+          <td>{{ event.action }}</td>
+          <td>{{ event.object }}</td>
+          <td>{{ event.department }}</td>
+          <td>
+            {% if event.status == 'Success' %}
+              <span class="audit-tag audit-tag--success">Success</span>
+            {% elif event.status == 'Approved' %}
+              <span class="audit-tag audit-tag--info">Approved</span>
+            {% elif event.status == 'Security' %}
+              <span class="audit-tag audit-tag--warning">Security</span>
+            {% else %}
+              <span class="audit-tag audit-tag--neutral">{{ event.status }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
