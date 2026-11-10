@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, field, select_field, checkbox_field %}
+
+{% set editing = vendor is not none %}
+{% block title %}{{ 'Edit ' ~ vendor.name if editing else 'Add vendor' }}{% endblock %}
+
+{% block content %}
+<nav class="crumbs reveal" aria-label="Breadcrumb">
+  {% if editing %}
+    <a class="link link--back" href="{{ url_for('vendor_detail', vendor_id=vendor.id) }}">{{ icon('arrow-left') }}{{ vendor.name }}</a>
+  {% else %}
+    <a class="link link--back" href="{{ url_for('vendors') }}">{{ icon('arrow-left') }}Vendors</a>
+  {% endif %}
+</nav>
+
+<header class="page-header reveal">
+  <div>
+    <h1 class="page-header__title">{{ 'Edit vendor' if editing else 'Add vendor' }}</h1>
+    <p class="page-header__meta">Fields marked <span class="field__req" aria-hidden="true">*</span><span class="sr-only">with an asterisk</span> are required. Risk and recoverable spend are worked out for you.</p>
+  </div>
+</header>
+
+<form class="card form-card reveal" method="post" novalidate
+      action="{{ url_for('vendor_edit', vendor_id=vendor.id) if editing else url_for('vendor_new') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <fieldset class="form-section">
+    <legend class="form-section__title">Vendor</legend>
+    <div class="form-grid">
+      <div class="form-grid__full">
+        {{ field('name', 'Vendor name', value=values.name, error=errors.name, required=true, attrs={'maxlength': 80, 'autocomplete': 'off'}) }}
+      </div>
+      {{ select_field('category', 'Category', categories, value=values.category, error=errors.category, required=true) }}
+      {{ select_field('department', 'Owning department', departments, value=values.department, error=errors.department, required=true,
+                      hint='Department owners only see their own department’s vendors.') }}
+    </div>
+  </fieldset>
+
+  <fieldset class="form-section">
+    <legend class="form-section__title">Cost and usage</legend>
+    <div class="form-grid">
+      {{ field('annual_cost', 'Annual cost (£)', type='number', value=values.annual_cost, error=errors.annual_cost, required=true,
+               hint='Whole pounds, no commas.', attrs={'min': 0, 'max': 10000000, 'step': 1, 'inputmode': 'numeric'}) }}
+      {{ field('utilisation', 'Utilisation (%)', type='number', value=values.utilisation, error=errors.utilisation, required=true,
+               hint='Share of paid seats or capacity in use, 0 to 100.', attrs={'min': 0, 'max': 100, 'step': 1, 'inputmode': 'numeric'}) }}
+    </div>
+  </fieldset>
+
+  <fieldset class="form-section">
+    <legend class="form-section__title">Renewal</legend>
+    <div class="form-grid">
+      {{ field('renewal_date', 'Renewal date', type='date', value=values.renewal_date, error=errors.renewal_date, required=true) }}
+      {{ field('notice_days', 'Notice period (days)', type='number', value=values.notice_days, error=errors.notice_days, required=true,
+               hint='Days before renewal that cancellation notice is due.', attrs={'min': 0, 'max': 365, 'step': 1, 'inputmode': 'numeric'}) }}
+      <div class="form-grid__full">
+        {{ checkbox_field('auto_renew', 'Renews automatically', checked=values.auto_renew,
+                          hint='We’ll flag the notice deadline so it isn’t missed.') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <footer class="form-card__actions">
+    <a class="btn btn--ghost" href="{{ url_for('vendor_detail', vendor_id=vendor.id) if editing else url_for('vendors') }}">Cancel</a>
+    <button class="btn btn--primary btn--save" type="submit">{{ icon('check-circle') }}{{ 'Save changes' if editing else 'Add vendor' }}</button>
+  </footer>
+</form>
+{% endblock %}

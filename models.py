@@ -112,3 +112,29 @@ def vendors_for(user: User) -> list[Vendor]:
 
 def get_vendor_for(user: User, vendor_id: int) -> Vendor | None:
     return db.session.scalar(_vendors_visible_to(user).where(Vendor.id == vendor_id))
+
+
+def _vendor_columns(fields: dict) -> dict:
+    """Form fields use the department's name; the table stores its id."""
+    fields = dict(fields)
+    fields["department"] = db.session.scalar(select(Department).where(Department.name == fields["department"]))
+    return fields
+
+
+def create_vendor(fields: dict) -> Vendor:
+    vendor = Vendor(**_vendor_columns(fields))
+    db.session.add(vendor)
+    db.session.commit()
+    return vendor
+
+
+def update_vendor(vendor: Vendor, fields: dict) -> Vendor:
+    for key, value in _vendor_columns(fields).items():
+        setattr(vendor, key, value)
+    db.session.commit()
+    return vendor
+
+
+def delete_vendor(vendor: Vendor) -> None:
+    db.session.delete(vendor)
+    db.session.commit()

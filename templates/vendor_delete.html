@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, risk_badge %}
+
+{% block title %}Delete {{ v.name }}{% endblock %}
+
+{% block content %}
+<nav class="crumbs reveal" aria-label="Breadcrumb">
+  <a class="link link--back" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">{{ icon('arrow-left') }}{{ v.name }}</a>
+</nav>
+
+<section class="card confirm reveal" aria-labelledby="confirm-title">
+  <div class="confirm__icon">{{ icon('trash') }}</div>
+  <h1 class="confirm__title" id="confirm-title">Delete {{ v.name }}?</h1>
+  <p class="confirm__text">
+    This removes the vendor and its renewal from SpendScope. It can't be undone.
+  </p>
+
+  <dl class="confirm__summary">
+    <div><dt>Department</dt><dd>{{ v.department.name }}</dd></div>
+    <div><dt>Annual cost</dt><dd class="figure">{{ v.annual_cost|gbp }}</dd></div>
+    <div><dt>Renews</dt><dd><time datetime="{{ v.renewal_date.isoformat() }}">{{ v.renewal_date|dmy }}</time></dd></div>
+    <div><dt>Risk</dt><dd>{{ risk_badge(v.risk) }}</dd></div>
+  </dl>
+
+  <form class="confirm__actions" method="post" action="{{ url_for('vendor_delete', vendor_id=v.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <a class="btn btn--secondary" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">Keep vendor</a>
+    <button class="btn btn--danger" type="submit">{{ icon('trash') }}Delete vendor</button>
+  </form>
+</section>
+{% endblock %}
