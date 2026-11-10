@@ -408,6 +408,8 @@ def create_app(config=None):
             missed_count=sum(1 for v in shown if v.notice_status == "missed"),
             horizon=data.RENEWAL_HORIZON_DAYS,
             notice_window=data.NOTICE_WARNING_DAYS,
+            board_preview=data.BOARD_PREVIEW_CARDS,
+            as_of=data.BASE_DATE,  # day counts are fixed to this date, not today
             scope=scope_label(),
         )
 

@@ -17,6 +17,7 @@ UNDERUSED_THRESHOLD = 70  # % utilisation below which spend is flagged as recove
 RENEWAL_WINDOW_DAYS = 90
 RENEWAL_HORIZON_DAYS = 120  # how far ahead the Renewals board looks before "Later"
 NOTICE_WARNING_DAYS = 30  # auto-renew notice deadlines closer than this are highlighted
+BOARD_PREVIEW_CARDS = 5  # cards shown per Renewals board column before "Show more"
 
 # Renewals board columns: (key, label, lowest days, highest days). None means open-ended.
 RENEWAL_WINDOWS = [

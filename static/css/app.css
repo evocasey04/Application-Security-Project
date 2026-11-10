@@ -1751,6 +1751,29 @@ th[aria-sort] .sort-btn .icon { opacity: 1; color: var(--accent); }
 }
 .board__alert .icon { width: 12px; height: 12px; }
 .board__list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.board__more { margin-top: 10px; }
+.board__more > .board__list { margin-top: 10px; }
+.board__more-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.board__more-toggle::-webkit-details-marker { display: none; }
+.board__more-toggle:hover { color: var(--text); border-color: var(--text-muted); }
+.board__more:not([open]) .board__more-open { display: none; }
+.board__more[open] .board__more-closed { display: none; }
+/* Once open, the toggle sits under the expanded list so it can be collapsed again. */
+.board__more[open] { display: flex; flex-direction: column-reverse; gap: 10px; }
+.board__more[open] > .board__list { margin-top: 0; }
 .board__empty {
   padding: 22px 8px;
   border: 1px dashed var(--border-strong);
@@ -1780,6 +1803,11 @@ th[aria-sort] .sort-btn .icon { opacity: 1; color: var(--accent); }
 .board-card__main .renewal__name { overflow-wrap: anywhere; }
 .board-card .notice { font-size: 11.5px; }
 .board-card__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Filter results swapped in by filters.js. The wrappers don't affect layout. */
+.region { display: contents; }
+[data-region="board"] .board, [data-region="kpis"] .kpi-grid { transition: opacity 0.18s var(--ease-out); }
+.is-updating [data-region="board"] .board, .is-updating [data-region="kpis"] .kpi-grid { opacity: 0.55; }
 
 /* ---------- Vendors / renewals responsive ---------- */
 @media (max-width: 1280px) {
