@@ -9,6 +9,7 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import CheckConstraint, Column, ForeignKey, Table, event, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import joinedload
+from werkzeug.security import generate_password_hash
 
 from data import VendorRules
 
@@ -62,9 +63,6 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     role_id = db.Column(db.ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False)
     department_id = db.Column(db.ForeignKey("departments.id", ondelete="RESTRICT"))
-    failed_logins = db.Column(db.Integer, nullable=False, default=0)
-    locked_until = db.Column(db.DateTime)  # naive UTC
-    session_version = db.Column(db.Integer, nullable=False, default=1)  # bumping it ends every session
 
     role = db.relationship(Role)
     department = db.relationship(Department)
@@ -110,8 +108,8 @@ def vendors_for(user: User) -> list[Vendor]:
     return list(db.session.scalars(_vendors_visible_to(user)))
 
 
-def get_vendor_for(user: User, vendor_id: int) -> Vendor | None:
-    return db.session.scalar(_vendors_visible_to(user).where(Vendor.id == vendor_id))
+def get_vendor(vendor_id: int) -> Vendor | None:
+    return db.session.get(Vendor, vendor_id)
 
 
 def _vendor_columns(fields: dict) -> dict:
@@ -137,4 +135,50 @@ def update_vendor(vendor: Vendor, fields: dict) -> Vendor:
 
 def delete_vendor(vendor: Vendor) -> None:
     db.session.delete(vendor)
+    db.session.commit()
+
+
+def all_users() -> list[User]:
+    return list(db.session.scalars(select(User).options(joinedload(User.role), joinedload(User.department))
+                                   .order_by(User.name)))
+
+
+def get_user(user_id: int) -> User | None:
+    return db.session.get(User, user_id)
+
+
+def get_user_by_username(username: str) -> User | None:
+    return db.session.scalar(select(User).where(User.username == username))
+
+
+def _user_columns(fields: dict) -> dict:
+    """Form fields use the role key and department name; the table stores ids. A blank password is left unchanged."""
+    columns = {
+        "username": fields["username"],
+        "name": fields["name"],
+        "role": db.session.scalar(select(Role).where(Role.key == fields["role"])),
+        "department": db.session.scalar(select(Department).where(Department.name == fields["department"]))
+        if fields["department"] else None,
+    }
+    if fields["password"]:
+        columns["password_hash"] = generate_password_hash(fields["password"])
+    return columns
+
+
+def create_user(fields: dict) -> User:
+    user = User(**_user_columns(fields))
+    db.session.add(user)
+    db.session.commit()
+    return user
+
+
+def update_user(user: User, fields: dict) -> User:
+    for key, value in _user_columns(fields).items():
+        setattr(user, key, value)
+    db.session.commit()
+    return user
+
+
+def delete_user(user: User) -> None:
+    db.session.delete(user)
     db.session.commit()

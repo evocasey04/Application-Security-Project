@@ -13,7 +13,7 @@ This **deletes and recreates every table** in `instance/spendscope.db`, which is
 
 - **Seed:** `data.SEED = 4013`, so the same vendors come back in the same order.
 - **Date:** `data.BASE_DATE = 2 Nov 2026` is the app's "today" for renewal and risk calculations, so
-  evidence doesn't drift from day to day. Login lockouts and session expiry use the real clock.
+  evidence doesn't drift from day to day.
 - **Passwords:** every seeded account gets `SPENDSCOPE_SEED_PASSWORD` from `.env`, stored as a scrypt hash.
   Record credentials in the test plan, not in this repo.
 
@@ -24,7 +24,7 @@ This **deletes and recreates every table** in `instance/spendscope.db`, which is
 | Departments | 5 | Finance, Marketing, IT, Operations, HR |
 | Roles | 4 | See below |
 | Permissions | 7 | Linked to roles through `role_permissions` |
-| Users | 6 | See below |
+| Users | 5 | See below. Admins can add more from the Users page |
 | Vendors | 66 | 14 curated, 6 edge cases, 46 generated |
 
 Edge cases cover a very long name, a unicode name, 0% and 100% utilisation, a renewal today and a renewal
@@ -34,12 +34,11 @@ Edge cases cover a very long name, a unicode name, 0% and 100% utilisation, a re
 
 | Username | Role | Department | Used to test |
 |---|---|---|---|
-| `admin` | Admin | All | Authorised full access, the RBAC baseline |
+| `admin` | Admin | All | Full access, including user management |
 | `analyst` | Finance analyst | All | Import and export, but no admin pages |
-| `owner_fin` | Department owner | Finance | "User A" in the IDOR test |
-| `owner_mkt` | Department owner | Marketing | "User B", whose records A must not reach |
-| `viewer` | Auditor | All | Read-only: write routes must be refused on the server |
-| `locked` | Department owner | Finance | Refused login, even with the right password |
+| `owner_fin` | Department owner | Finance | Sees only Finance vendors in lists |
+| `owner_mkt` | Department owner | Marketing | Sees only Marketing vendors in lists |
+| `viewer` | Auditor | All | Read-only, plus the audit log |
 
 ## Changing roles
 

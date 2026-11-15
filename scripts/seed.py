@@ -5,7 +5,6 @@ This deletes and recreates every table, so anything changed in the app is lost.
 """
 import os
 import sys
-from datetime import datetime
 
 from werkzeug.security import generate_password_hash
 
@@ -14,7 +13,6 @@ from app import create_app
 from models import Department, Permission, Role, User, Vendor, db
 
 MIN_SEED_PASSWORD_LENGTH = 12
-LOCKED_UNTIL = datetime(2099, 1, 1)
 
 
 def seed_database(password: str) -> None:
@@ -37,7 +35,6 @@ def seed_database(password: str) -> None:
             password_hash=generate_password_hash(password),
             role=roles[account["role"]],
             department=departments.get(account["department"]),
-            locked_until=LOCKED_UNTIL if account.get("locked") else None,
         ))
 
     for row in data.generate_vendors():

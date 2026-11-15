@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon, field, select_field %}
+
+{% set editing = user is not none %}
+{% block title %}{{ 'Edit ' ~ user.name if editing else 'Add user' }}{% endblock %}
+
+{% block content %}
+<nav class="crumbs reveal" aria-label="Breadcrumb">
+  <a class="link link--back" href="{{ url_for('users') }}">{{ icon('arrow-left') }}Users</a>
+</nav>
+
+<header class="page-header reveal">
+  <div>
+    <h1 class="page-header__title">{{ 'Edit user' if editing else 'Add user' }}</h1>
+    <p class="page-header__meta">Fields marked <span class="field__req" aria-hidden="true">*</span><span class="sr-only">with an asterisk</span> are required.</p>
+  </div>
+</header>
+
+<form class="card form-card reveal" method="post" novalidate
+      action="{{ url_for('user_edit', user_id=user.id) if editing else url_for('user_new') }}">
+
+  <fieldset class="form-section">
+    <legend class="form-section__title">Account</legend>
+    <div class="form-grid">
+      {{ field('name', 'Full name', value=values.name, error=errors.name, required=true, attrs={'maxlength': 120, 'autocomplete': 'off'}) }}
+      {{ field('username', 'Username', value=values.username, error=errors.username, required=true, attrs={'maxlength': 80, 'autocomplete': 'off'}) }}
+      <div class="form-grid__full">
+        {{ field('password', 'New password' if editing else 'Password', type='password', error=errors.password, required=not editing,
+                 hint='Leave blank to keep the current password.' if editing else none, autocomplete='new-password') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="form-section">
+    <legend class="form-section__title">Access</legend>
+    <div class="form-grid">
+      {{ select_field('role', 'Role', roles, value=values.role, error=errors.role, required=true) }}
+      {{ select_field('department', 'Department', departments, value=values.department, error=errors.department,
+                      placeholder='None', hint='Department owners only see their own department’s vendors.') }}
+    </div>
+  </fieldset>
+
+  <footer class="form-card__actions">
+    <a class="btn btn--ghost" href="{{ url_for('users') }}">Cancel</a>
+    <button class="btn btn--primary btn--save" type="submit">{{ icon('check-circle') }}{{ 'Save changes' if editing else 'Add user' }}</button>
+  </footer>
+</form>
+{% endblock %}

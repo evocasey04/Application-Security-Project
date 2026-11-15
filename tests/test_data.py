@@ -4,15 +4,11 @@ from sqlalchemy.exc import IntegrityError
 
 import data
 from conftest import login
-from models import Permission, Role, User, Vendor, db, get_vendor_for, vendors_for
+from models import Permission, Role, User, Vendor, db, vendors_for
 
 
 def user(username):
     return db.session.scalar(select(User).where(User.username == username))
-
-
-def vendor_id(department):
-    return db.session.scalar(select(Vendor.id).join(Vendor.department).where(Vendor.department.has(name=department)))
 
 
 def test_generator_is_reproducible():
@@ -36,20 +32,9 @@ def test_risk_uses_the_fixed_date_not_the_real_clock(app):
         assert vendor.renews_in == 41 and vendor.risk == "high"
 
 
-def test_owner_only_sees_their_own_department(app):
+def test_owner_only_lists_their_own_department(app):
     with app.app_context():
-        owner = user("owner_fin")
-        assert {v.department.name for v in vendors_for(owner)} == {"Finance"}
-        assert get_vendor_for(owner, vendor_id("Marketing")) is None
-        assert get_vendor_for(owner, vendor_id("Finance")) is not None
-
-
-def test_idor_returns_404_over_http(app, client):
-    with app.app_context():
-        finance, marketing = vendor_id("Finance"), vendor_id("Marketing")
-    login(client, "owner_fin")
-    assert client.get(f"/vendors/{finance}").status_code == 200
-    assert client.get(f"/vendors/{marketing}").status_code == 404
+        assert {v.department.name for v in vendors_for(user("owner_fin"))} == {"Finance"}
 
 
 @pytest.mark.parametrize("username, path, expected", [

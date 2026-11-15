@@ -35,12 +35,11 @@
       {% include "partials/_flash.html" %}
       {% if login_failed %}
         <div class="flash-stack">
-          {{ flash_message('error', "We couldn't sign you in. Check your username and password. Accounts lock for 15 minutes after repeated failed attempts.") }}
+          {{ flash_message('error', "We couldn't sign you in. Check your username and password.") }}
         </div>
       {% endif %}
 
       <form method="post" action="{{ url_for('login') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         {{ field('username', 'Username', value=username or '', required=true, autocomplete='username') }}
         {{ field('password', 'Password', type='password', required=true, autocomplete='current-password') }}

@@ -11,8 +11,7 @@
     <p class="page-header__meta">Manage who can view, edit and export spend data</p>
   </div>
   <div class="page-header__actions">
-    <a class="btn btn--secondary" href="#">{{ icon('download') }}Export list</a>
-    <a class="btn btn--primary" href="#">{{ icon('plus') }}Add user</a>
+    <a class="btn btn--primary" href="{{ url_for('user_new') }}">{{ icon('plus') }}Add user</a>
   </div>
 </header>
 
@@ -24,34 +23,22 @@
       <p class="mini-stat__value figure">{{ users|length }}</p>
     </div>
   </article>
+  {% for key in ['admin', 'finance', 'dept_owner'] %}
   <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('check-circle') }}</span>
+    <span class="mini-stat__icon">{{ icon('lock' if key == 'admin' else 'check-circle') }}</span>
     <div>
-      <p class="mini-stat__label">Active</p>
-      <p class="mini-stat__value figure">{{ users | selectattr('status', 'equalto', 'Active') | list | length }}</p>
+      <p class="mini-stat__label">{{ ROLE_LABELS[key] }}s</p>
+      <p class="mini-stat__value figure">{{ users | selectattr('role.key', 'equalto', key) | list | length }}</p>
     </div>
   </article>
-  <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('lock') }}</span>
-    <div>
-      <p class="mini-stat__label">Read-only</p>
-      <p class="mini-stat__value figure">{{ users | selectattr('status', 'equalto', 'Read-only') | list | length }}</p>
-    </div>
-  </article>
-  <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('alert-circle') }}</span>
-    <div>
-      <p class="mini-stat__label">Pending</p>
-      <p class="mini-stat__value figure">{{ users | selectattr('status', 'equalto', 'Pending') | list | length }}</p>
-    </div>
-  </article>
+  {% endfor %}
 </section>
 
 <section class="card reveal" aria-labelledby="user-table-title">
   <header class="card__header">
     <div>
       <h2 class="card__title" id="user-table-title">Users and organisation access</h2>
-      <p class="card__subtitle">Role-based access is enforced in the app, not just hidden in the interface</p>
+      <p class="card__subtitle">Each user's role decides which pages and actions they can use</p>
     </div>
   </header>
 
@@ -62,9 +49,7 @@
           <th scope="col">User</th>
           <th scope="col">Role</th>
           <th scope="col">Department</th>
-          <th scope="col">Status</th>
-          <th scope="col">Last login</th>
-          <th scope="col">Location</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -75,23 +60,18 @@
               <span class="avatar avatar--small" aria-hidden="true">{{ user.initials }}</span>
               <div>
                 <div class="user-cell__name">{{ user.name }}</div>
-                <div class="user-cell__meta">{{ user.email }}</div>
+                <div class="user-cell__meta">{{ user.username }}</div>
               </div>
             </div>
           </td>
-          <td><span class="status-pill status-pill--{{ user.role }}">{{ ROLE_LABELS[user.role] }}</span></td>
-          <td>{{ user.department }}</td>
-          <td>
-            {% if user.status == 'Active' %}
-              <span class="status-dot status-dot--success">Active</span>
-            {% elif user.status == 'Read-only' %}
-              <span class="status-dot status-dot--neutral">Read-only</span>
-            {% else %}
-              <span class="status-dot status-dot--warning">{{ user.status }}</span>
+          <td><span class="status-pill status-pill--{{ user.role.key }}">{{ user.role.label }}</span></td>
+          <td>{{ user.department.name if user.department else 'All departments' }}</td>
+          <td class="row-actions">
+            <a class="btn btn--ghost btn--icon btn--sm" href="{{ url_for('user_edit', user_id=user.id) }}" aria-label="Edit {{ user.name }}" title="Edit">{{ icon('edit') }}</a>
+            {% if user.id != current_user.id %}
+            <a class="btn btn--ghost btn--icon btn--sm" href="{{ url_for('user_delete', user_id=user.id) }}" aria-label="Delete {{ user.name }}" title="Delete">{{ icon('trash') }}</a>
             {% endif %}
           </td>
-          <td>{{ user.last_login }}</td>
-          <td>{{ user.location }}</td>
         </tr>
         {% endfor %}
       </tbody>

@@ -19,6 +19,7 @@ def test_users_page_renders(client):
     html = response.get_data(as_text=True)
     assert 'Users' in html
     assert 'Account access' in html
+    assert 'owner_mkt' in html  # listed from the database
 
 
 def test_audit_log_page_renders(client):

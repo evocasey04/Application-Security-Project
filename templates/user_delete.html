@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import icon %}
+
+{% block title %}Delete {{ u.name }}{% endblock %}
+
+{% block content %}
+<nav class="crumbs reveal" aria-label="Breadcrumb">
+  <a class="link link--back" href="{{ url_for('users') }}">{{ icon('arrow-left') }}Users</a>
+</nav>
+
+<section class="card confirm reveal" aria-labelledby="confirm-title">
+  <div class="confirm__icon">{{ icon('trash') }}</div>
+  <h1 class="confirm__title" id="confirm-title">Delete {{ u.name }}?</h1>
+  <p class="confirm__text">
+    This removes the account. They won't be able to sign in again. It can't be undone.
+  </p>
+
+  <dl class="confirm__summary">
+    <div><dt>Username</dt><dd>{{ u.username }}</dd></div>
+    <div><dt>Role</dt><dd>{{ u.role.label }}</dd></div>
+    <div><dt>Department</dt><dd>{{ u.department.name if u.department else 'All departments' }}</dd></div>
+  </dl>
+
+  <form class="confirm__actions" method="post" action="{{ url_for('user_delete', user_id=u.id) }}">
+    <a class="btn btn--secondary" href="{{ url_for('users') }}">Keep user</a>
+    <button class="btn btn--danger" type="submit">{{ icon('trash') }}Delete user</button>
+  </form>
+</section>
+{% endblock %}

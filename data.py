@@ -57,7 +57,6 @@ SEED_USERS = [
     {"username": "owner_fin", "name": "Sam O'Neill", "role": "dept_owner", "department": "Finance"},
     {"username": "owner_mkt", "name": "Dana Kowalski", "role": "dept_owner", "department": "Marketing"},
     {"username": "viewer", "name": "Jordan Lee", "role": "auditor", "department": None},
-    {"username": "locked", "name": "Robin Vale", "role": "dept_owner", "department": "Finance", "locked": True},
 ]
 
 # (name, category, department, annual cost, utilisation, renews in days, auto-renew, notice days)
@@ -100,15 +99,6 @@ _CATEGORIES_BY_DEPARTMENT = {
     "Operations": ["Customer support", "Collaboration", "Legal & compliance"],
     "HR": ["HR & payroll", "Collaboration"],
 }
-
-USER_DIRECTORY = [
-    {"name": "Alex Morgan", "initials": "AM", "email": "alex.morgan@acmeholding.co", "role": "admin", "department": "Operations", "status": "Active", "last_login": "Today, 08:42", "location": "London"},
-    {"name": "Priya Shah", "initials": "PS", "email": "priya.shah@acmeholding.co", "role": "finance", "department": "Finance", "status": "Active", "last_login": "Today, 07:15", "location": "Birmingham"},
-    {"name": "Sam O'Neill", "initials": "SO", "email": "sam.oneill@acmeholding.co", "role": "dept_owner", "department": "Engineering", "status": "Active", "last_login": "Yesterday, 17:30", "location": "Manchester"},
-    {"name": "Jordan Lee", "initials": "JL", "email": "jordan.lee@acmeholding.co", "role": "auditor", "department": "Risk & Compliance", "status": "Read-only", "last_login": "Yesterday, 13:41", "location": "Remote"},
-    {"name": "Maria Chen", "initials": "MC", "email": "maria.chen@acmeholding.co", "role": "finance", "department": "Finance", "status": "Active", "last_login": "Mon, 09:06", "location": "Leeds"},
-    {"name": "Olivia Grant", "initials": "OG", "email": "olivia.grant@acmeholding.co", "role": "dept_owner", "department": "Operations", "status": "Pending", "last_login": "Never", "location": "Edinburgh"},
-]
 
 AUDIT_LOG = [
     {"time": "2026-11-09 09:17", "user": "Alex Morgan", "action": "Imported CSV", "object": "vendor_master_2026-11-09.csv", "status": "Success", "department": "Finance"},

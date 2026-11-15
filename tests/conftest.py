@@ -1,4 +1,3 @@
-import re
 import shutil
 
 import pytest
@@ -45,14 +44,8 @@ def client(app):
     return app.test_client()
 
 
-def csrf_from(client, path="/login"):
-    html = client.get(path).get_data(as_text=True)
-    return re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
-
-
 def login(client, username, password=PASSWORD, **extra):
     return client.post("/login", data={
-        "csrf_token": csrf_from(client),
         "username": username,
         "password": password,
         **extra,

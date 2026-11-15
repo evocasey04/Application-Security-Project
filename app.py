@@ -1,16 +1,14 @@
-"""SpendScope - vendor cost intelligence UI prototype.
+"""SpendScope - vendor cost intelligence app (v0 baseline).
 
-Stage 2: database + login, on top of the stage 1 layout, dashboard,
-vendors (CRUD) and renewals board. Other pages render a placeholder.
-All data is synthetic.
+Database + login, dashboard, vendors (CRUD), users (CRUD), renewals board,
+import and audit pages. All data is synthetic.
 
 Run:  python -m scripts.seed   (once, to build the database)
       python app.py            ->  http://127.0.0.1:5057
 """
 import os
-import secrets
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from dotenv import load_dotenv
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
@@ -20,12 +18,9 @@ import auth
 import data
 from icons import ICONS, RISK_META
 import models
-from models import User, db, get_vendor_for, vendors_for
+from models import User, db, get_user, get_vendor, vendors_for
 
 load_dotenv()
-
-IDLE_TIMEOUT = timedelta(minutes=30)
-MAX_USERNAME_LENGTH = 80
 
 # (group, [(endpoint, label, icon, required permission)])
 NAV = [
@@ -47,20 +42,6 @@ NAV = [
 PLACEHOLDERS = [
     ("/reports/export", "export_report", "Export report", "export"),
 ]
-
-CSP = "; ".join([
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "img-src 'self' data:",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-])
-
 
 THEMES = {"light", "dark"}  # anything else (or no cookie) follows the OS setting
 
@@ -147,33 +128,67 @@ def scope_label():
     return f"{g.user.department.name} department" if g.user.department else "No department"
 
 
-def csrf_token():
-    if "_csrf" not in session:
-        session["_csrf"] = secrets.token_urlsafe(32)
-    return session["_csrf"]
+def parse_user_form(form, editing=None):
+    """Read and check the add/edit user form. Returns (values to redisplay, fields for models.py, errors)."""
+    values = {
+        "username": form.get("username", "").strip().lower(),
+        "name": form.get("name", "").strip(),
+        "role": form.get("role", ""),
+        "department": form.get("department", ""),
+        "password": form.get("password", ""),
+    }
+    errors = {}
+
+    if not values["username"]:
+        errors["username"] = "Enter a username."
+    elif len(values["username"]) > 80:
+        errors["username"] = "Keep the username to 80 characters or fewer."
+    else:
+        existing = models.get_user_by_username(values["username"])
+        if existing is not None and existing is not editing:
+            errors["username"] = "That username is already taken."
+
+    if not values["name"]:
+        errors["name"] = "Enter the person's name."
+    elif len(values["name"]) > 120:
+        errors["name"] = "Keep the name to 120 characters or fewer."
+
+    role_keys = {role["label"]: key for key, role in data.ROLES.items()}
+    if values["role"] not in role_keys:
+        errors["role"] = "Choose a role."
+    if values["department"] and values["department"] not in data.DEPARTMENTS:
+        errors["department"] = "Choose a department."
+    if editing is None and not values["password"]:
+        errors["password"] = "Enter a password."
+
+    fields = None
+    if not errors:
+        fields = dict(
+            username=values["username"], name=values["name"], role=role_keys[values["role"]],
+            department=values["department"] or None, password=values["password"] or None,
+        )
+    return values, fields, errors
+
+
+def user_form_values(user=None):
+    if user is None:
+        return {"username": "", "name": "", "role": "", "department": "", "password": ""}
+    return {
+        "username": user.username, "name": user.name, "role": user.role.label,
+        "department": user.department.name if user.department else "", "password": "",
+    }
 
 
 def load_session_user():
     user_id = session.get("user_id")
-    user = db.session.get(User, user_id) if user_id is not None else None
-    # A cookie from before the last logout no longer matches, so it can't be replayed.
-    if user is None or session.get("session_version") != user.session_version:
-        session.pop("user_id", None)
-        session.pop("session_version", None)
-        return None
-    return user
+    return db.session.get(User, user_id) if user_id is not None else None
 
 
 def create_app(config=None):
     app = Flask(__name__)
     os.makedirs(app.instance_path, exist_ok=True)
     app.config.update(
-        SECRET_KEY=os.environ.get("SPENDSCOPE_SECRET_KEY") or secrets.token_hex(32),
-        SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=os.environ.get("SPENDSCOPE_SECURE_COOKIES") == "1",
-        # Flask rejects a session cookie older than this, and each request renews it.
-        PERMANENT_SESSION_LIFETIME=IDLE_TIMEOUT,
+        SECRET_KEY=os.environ.get("SPENDSCOPE_SECRET_KEY", "dev-secret-key"),
         SQLALCHEMY_DATABASE_URI=os.environ.get("SPENDSCOPE_DATABASE_URL")
         or "sqlite:///" + os.path.join(app.instance_path, "spendscope.db"),
     )
@@ -189,38 +204,19 @@ def create_app(config=None):
     app.jinja_env.filters["dmy"] = lambda d: f"{d.day} {d:%b %Y}"
 
     @app.before_request
-    def load_user_and_check_csrf():
+    def load_user():
         if request.endpoint == "static":
             return
         g.user = load_session_user()
-
-        if request.method == "POST":
-            expected = session.get("_csrf", "")
-            sent = request.form.get("csrf_token", "")
-            if not expected or not secrets.compare_digest(sent.encode(), expected.encode()):
-                abort(400)
 
         # Every route needs a login unless it is explicitly listed here.
         if g.user is None and request.endpoint != "login":
             next_url = request.full_path.rstrip("?") if request.method == "GET" and request.path != "/" else None
             return redirect(url_for("login", next=next_url))
 
-    @app.after_request
-    def security_headers(response):
-        response.headers["Content-Security-Policy"] = CSP
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "same-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        if request.endpoint != "static":
-            # The back button must not show private pages after logging out.
-            response.headers["Cache-Control"] = "no-store"
-        return response
-
     @app.context_processor
     def inject_layout():
         layout = dict(
-            csrf_token=csrf_token,
             # Rendered server-side so the page never flashes the wrong theme (no inline script needed).
             theme=request.cookies.get("theme") if request.cookies.get("theme") in THEMES else None,
         )
@@ -243,22 +239,17 @@ def create_app(config=None):
     @app.route("/login", methods=["GET", "POST"])
     def login():
         next_url = request.values.get("next")
-        if not auth.is_safe_next(next_url):
-            next_url = None
         if g.user is not None:
             return redirect(next_url or url_for("dashboard"))
         if request.method == "GET":
             return render_template("login.html", next_url=next_url)
 
-        username = request.form.get("username", "").strip().lower()[:MAX_USERNAME_LENGTH]
+        username = request.form.get("username", "").strip().lower()
         user = auth.authenticate(username, request.form.get("password", ""))
         if user is None:
             return render_template("login.html", next_url=next_url, username=username, login_failed=True), 401
 
-        session.clear()  # new session and CSRF token, so nothing set before login carries over
-        session.permanent = True
         session["user_id"] = user.id
-        session["session_version"] = user.session_version
         return redirect(next_url or url_for("dashboard"))
 
     @app.get("/")
@@ -289,9 +280,8 @@ def create_app(config=None):
 
     # ---------- Vendors ----------
 
-    def scoped_vendor_or_404(vendor_id):
-        # A department owner must not reach another department's vendor by guessing IDs (IDOR).
-        vendor = get_vendor_for(g.user, vendor_id)
+    def vendor_or_404(vendor_id):
+        vendor = get_vendor(vendor_id)
         if vendor is None:
             abort(404)
         return vendor
@@ -345,7 +335,7 @@ def create_app(config=None):
 
     @app.get("/vendors/<int:vendor_id>")
     def vendor_detail(vendor_id):
-        vendor = scoped_vendor_or_404(vendor_id)
+        vendor = vendor_or_404(vendor_id)
         return render_template(
             "vendor_detail.html",
             v=vendor,
@@ -356,7 +346,7 @@ def create_app(config=None):
     @app.route("/vendors/<int:vendor_id>/edit", methods=["GET", "POST"])
     def vendor_edit(vendor_id):
         require("manage_vendors")
-        vendor = scoped_vendor_or_404(vendor_id)
+        vendor = vendor_or_404(vendor_id)
         if request.method == "GET":
             return render_vendor_form(vendor_form_values(vendor), {}, vendor)
         values, fields, errors = parse_vendor_form(request.form)
@@ -370,7 +360,7 @@ def create_app(config=None):
     @app.route("/vendors/<int:vendor_id>/delete", methods=["GET", "POST"])
     def vendor_delete(vendor_id):
         require("delete")
-        vendor = scoped_vendor_or_404(vendor_id)
+        vendor = vendor_or_404(vendor_id)
         if request.method == "GET":
             return render_template("vendor_delete.html", v=vendor)
         name = vendor.name
@@ -434,10 +424,69 @@ def create_app(config=None):
             preview_rows=vendors_for(g.user)[:5],
         )
 
+    # ---------- Users ----------
+
+    def user_or_404(user_id):
+        user = get_user(user_id)
+        if user is None:
+            abort(404)
+        return user
+
+    def render_user_form(values, errors, user=None):
+        return render_template(
+            "user_form.html",
+            user=user,
+            values=values,
+            errors=errors,
+            roles=[role["label"] for role in data.ROLES.values()],
+            departments=data.DEPARTMENTS,
+        ), 400 if errors else 200
+
     @app.get("/users")
     def users():
         require("manage_users")
-        return render_template("users.html", users=data.USER_DIRECTORY)
+        return render_template("users.html", users=models.all_users())
+
+    @app.route("/users/new", methods=["GET", "POST"])
+    def user_new():
+        require("manage_users")
+        if request.method == "GET":
+            return render_user_form(user_form_values(), {})
+        values, fields, errors = parse_user_form(request.form)
+        if errors:
+            flash("Check the highlighted fields and try again.", "error")
+            return render_user_form(values, errors)
+        user = models.create_user(fields)
+        flash(f"{user.name} was added.", "success")
+        return redirect(url_for("users"))
+
+    @app.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
+    def user_edit(user_id):
+        require("manage_users")
+        user = user_or_404(user_id)
+        if request.method == "GET":
+            return render_user_form(user_form_values(user), {}, user)
+        values, fields, errors = parse_user_form(request.form, editing=user)
+        if errors:
+            flash("Check the highlighted fields and try again.", "error")
+            return render_user_form(values, errors, user)
+        models.update_user(user, fields)
+        flash(f"Changes to {user.name} were saved.", "success")
+        return redirect(url_for("users"))
+
+    @app.route("/users/<int:user_id>/delete", methods=["GET", "POST"])
+    def user_delete(user_id):
+        require("manage_users")
+        user = user_or_404(user_id)
+        if user.id == g.user.id:
+            flash("You can't delete your own account.", "error")
+            return redirect(url_for("users"))
+        if request.method == "GET":
+            return render_template("user_delete.html", u=user)
+        name = user.name
+        models.delete_user(user)
+        flash(f"{name} was deleted.", "success")
+        return redirect(url_for("users"))
 
     @app.get("/audit_log")
     @app.get("/audit")
@@ -456,8 +505,6 @@ def create_app(config=None):
 
     @app.post("/logout")
     def logout():
-        g.user.session_version += 1
-        db.session.commit()
         session.clear()
         flash("You have been signed out.", "success")
         return redirect(url_for("login"))
