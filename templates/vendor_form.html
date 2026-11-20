@@ -27,7 +27,7 @@
     <legend class="form-section__title">Vendor</legend>
     <div class="form-grid">
       <div class="form-grid__full">
-        {{ field('name', 'Vendor name', value=values.name, error=errors.name, required=true, attrs={'maxlength': 80, 'autocomplete': 'off'}) }}
+        {{ field('name', 'Vendor name', value=values.name, error=errors.name, required=true, attrs={'maxlength': name_max, 'autocomplete': 'off'}) }}
       </div>
       {{ select_field('category', 'Category', categories, value=values.category, error=errors.category, required=true) }}
       {{ select_field('department', 'Owning department', departments, value=values.department, error=errors.department, required=true,

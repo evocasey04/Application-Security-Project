@@ -7,7 +7,9 @@ Run:  python -m scripts.seed   (once, to build the database)
       python app.py            ->  http://127.0.0.1:5057
 """
 import os
+import re
 import sys
+import unicodedata
 from datetime import date, datetime
 
 from dotenv import load_dotenv
@@ -55,8 +57,32 @@ def require(permission):
         abort(403)
 
 
-def parse_vendor_form(form):
-    """Read and check the add/edit vendor form. Returns (values to redisplay, fields for models.py, errors)."""
+# ---------- Vendor input handling (SEC-05) ----------
+
+VENDOR_NAME_MAX = 200  # under the 255-character column, and long enough for every seeded name
+SEARCH_MAX = 80
+WHOLE_NUMBER = re.compile(r"[0-9]{1,9}")  # ASCII digits only: no signs, spaces, underscores or other scripts
+EARLIEST_RENEWAL = date(2000, 1, 1)
+LATEST_RENEWAL = date(2099, 12, 31)
+
+
+def has_control_characters(text):
+    return any(unicodedata.category(ch) in ("Cc", "Cf") for ch in text)
+
+
+def allowed_vendor_departments():
+    """Departments the current user may put a vendor in: all with view_all, otherwise only their own."""
+    if can("view_all"):
+        return list(data.DEPARTMENTS)
+    return [g.user.department.name] if g.user.department else []
+
+
+def parse_vendor_form(form, departments):
+    """Read and check the add/edit vendor form on the server (SEC-05).
+
+    Only the fields listed here are read, so extra form fields are ignored.
+    Returns (values to redisplay, fields for models.py, errors).
+    """
     values = {
         "name": form.get("name", "").strip(),
         "category": form.get("category", ""),
@@ -71,20 +97,26 @@ def parse_vendor_form(form):
 
     if not values["name"]:
         errors["name"] = "Enter the vendor name."
-    elif len(values["name"]) > 80:
-        errors["name"] = "Keep the name to 80 characters or fewer."
+    elif len(values["name"]) > VENDOR_NAME_MAX:
+        errors["name"] = f"Keep the name to {VENDOR_NAME_MAX} characters or fewer."
+    elif has_control_characters(values["name"]):
+        errors["name"] = "Remove hidden or control characters from the name."
+    elif "<" in values["name"] or ">" in values["name"]:
+        errors["name"] = "Vendor names can't contain < or >."
 
     if values["category"] not in data.CATEGORIES:
         errors["category"] = "Choose a category."
     if values["department"] not in data.DEPARTMENTS:
         errors["department"] = "Choose the department that owns this contract."
+    elif values["department"] not in departments:
+        # The form only offers the user's own department; anything else was tampered with.
+        errors["department"] = "You can only assign vendors to your own department."
 
     def whole_number(key, label, low, high):
-        try:
-            number = int(values[key])
-        except ValueError:
+        if not WHOLE_NUMBER.fullmatch(values[key]):
             errors[key] = f"Enter {label} as a whole number."
             return None
+        number = int(values[key])
         if not low <= number <= high:
             errors[key] = f"Enter {label} between {low:,} and {high:,}."
             return None
@@ -99,6 +131,10 @@ def parse_vendor_form(form):
         renewal_date = date.fromisoformat(values["renewal_date"])
     except ValueError:
         errors["renewal_date"] = "Enter the renewal date, for example 31/03/2027."
+    else:
+        if not EARLIEST_RENEWAL <= renewal_date <= LATEST_RENEWAL:
+            errors["renewal_date"] = "Enter a renewal date between 2000 and 2099."
+            renewal_date = None
 
     fields = None
     if not errors:
@@ -108,6 +144,17 @@ def parse_vendor_form(form):
             auto_renew=values["auto_renew"], notice_days=notice_days,
         )
     return values, fields, errors
+
+
+def clean_search(text):
+    """Search box: trimmed, length-limited, control characters removed."""
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf"))
+    return text.strip()[:SEARCH_MAX]
+
+
+def allowed_value(value, allowed):
+    """A filter value is used only if it is one of the allowed options; anything else is ignored."""
+    return value if value in allowed else ""
 
 
 def vendor_form_values(vendor=None):
@@ -296,17 +343,18 @@ def create_app(config=None):
             values=values,
             errors=errors,
             categories=data.CATEGORIES,
-            departments=data.DEPARTMENTS,
+            departments=allowed_vendor_departments(),
+            name_max=VENDOR_NAME_MAX,
         ), 400 if errors else 200
 
     @app.get("/vendors")
     def vendors():
         visible = vendors_for(g.user)
         filters = {
-            "q": request.args.get("q", "")[:80],
-            "category": request.args.get("category", ""),
-            "department": request.args.get("department", "") if can("view_all") else "",
-            "risk": request.args.get("risk", "") if request.args.get("risk") in RISK_META else "",
+            "q": clean_search(request.args.get("q", "")),
+            "category": allowed_value(request.args.get("category", ""), data.CATEGORIES),
+            "department": allowed_value(request.args.get("department", ""), data.DEPARTMENTS) if can("view_all") else "",
+            "risk": allowed_value(request.args.get("risk", ""), RISK_META),
         }
         results = sorted(data.filter_vendors(visible, **filters), key=lambda v: v.name.lower())
         return render_template(
@@ -328,7 +376,7 @@ def create_app(config=None):
         require("manage_vendors")
         if request.method == "GET":
             return render_vendor_form(vendor_form_values(), {})
-        values, fields, errors = parse_vendor_form(request.form)
+        values, fields, errors = parse_vendor_form(request.form, allowed_vendor_departments())
         if errors:
             flash("Check the highlighted fields and try again.", "error")
             return render_vendor_form(values, errors)
@@ -352,7 +400,7 @@ def create_app(config=None):
         vendor = vendor_or_404(vendor_id)
         if request.method == "GET":
             return render_vendor_form(vendor_form_values(vendor), {}, vendor)
-        values, fields, errors = parse_vendor_form(request.form)
+        values, fields, errors = parse_vendor_form(request.form, allowed_vendor_departments())
         if errors:
             flash("Check the highlighted fields and try again.", "error")
             return render_vendor_form(values, errors, vendor)
@@ -377,7 +425,7 @@ def create_app(config=None):
     def renewals():
         visible = vendors_for(g.user)
         filters = {
-            "risk": request.args.get("risk", "") if request.args.get("risk") in RISK_META else "",
+            "risk": allowed_value(request.args.get("risk", ""), RISK_META),
             "auto_renew": request.args.get("auto_renew") == "1",
         }
         shown = data.filter_vendors(visible, risk=filters["risk"])
