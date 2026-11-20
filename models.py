@@ -114,6 +114,15 @@ def get_vendor(vendor_id: int) -> Vendor | None:
     return db.session.get(Vendor, vendor_id)
 
 
+def get_vendor_for(user: User, vendor_id: int) -> Vendor | None:
+    """One vendor, but only if the user may see it (SEC-04).
+
+    Uses the same department rule as the lists, so a user without view_all
+    gets None for another department's vendor, exactly as if it didn't exist.
+    """
+    return db.session.scalar(_vendors_visible_to(user).where(Vendor.id == vendor_id))
+
+
 def _vendor_columns(fields: dict) -> dict:
     """Form fields use the department's name; the table stores its id."""
     fields = dict(fields)

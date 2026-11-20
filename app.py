@@ -18,7 +18,7 @@ import auth
 import data
 from icons import ICONS, RISK_META
 import models
-from models import User, db, get_user, get_vendor, vendors_for
+from models import User, db, get_user, get_vendor_for, vendors_for
 
 load_dotenv()
 
@@ -281,7 +281,10 @@ def create_app(config=None):
     # ---------- Vendors ----------
 
     def vendor_or_404(vendor_id):
-        vendor = get_vendor(vendor_id)
+        # SEC-04: every single-vendor route (view, edit, delete) loads the vendor through the
+        # same department scope as the lists. Out-of-scope vendors get a 404, not a 403,
+        # so the response doesn't confirm that the vendor exists.
+        vendor = get_vendor_for(g.user, vendor_id)
         if vendor is None:
             abort(404)
         return vendor
