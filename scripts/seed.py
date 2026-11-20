@@ -10,9 +10,8 @@ from werkzeug.security import generate_password_hash
 
 import data
 from app import create_app
+from auth import password_problems
 from models import Department, Permission, Role, User, Vendor, db
-
-MIN_SEED_PASSWORD_LENGTH = 12
 
 
 def seed_database(password: str) -> None:
@@ -45,9 +44,10 @@ def seed_database(password: str) -> None:
 
 def main() -> int:
     password = os.environ.get("SPENDSCOPE_SEED_PASSWORD", "")
-    if len(password) < MIN_SEED_PASSWORD_LENGTH:
-        print(f"Set SPENDSCOPE_SEED_PASSWORD in .env (at least {MIN_SEED_PASSWORD_LENGTH} characters). "
-              "See .env.example.", file=sys.stderr)
+    problems = password_problems(password)
+    if problems:
+        print("Set SPENDSCOPE_SEED_PASSWORD in .env to a password that meets the policy: "
+              + " ".join(problems) + " See .env.example.", file=sys.stderr)
         return 1
 
     with create_app().app_context():

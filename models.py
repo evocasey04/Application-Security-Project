@@ -63,6 +63,8 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     role_id = db.Column(db.ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False)
     department_id = db.Column(db.ForeignKey("departments.id", ondelete="RESTRICT"))
+    failed_logins = db.Column(db.Integer, nullable=False, default=0)  # since the last success or lockout
+    locked_until = db.Column(db.DateTime)  # naive UTC; sign-in refused until then
 
     role = db.relationship(Role)
     department = db.relationship(Department)

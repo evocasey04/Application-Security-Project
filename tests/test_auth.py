@@ -49,3 +49,59 @@ def test_logout_ends_the_session(client):
 def test_next_returns_to_the_requested_page(client):
     assert client.get("/vendors").headers["Location"] == "/login?next=/vendors"
     assert login(client, "admin", next="/vendors").headers["Location"] == "/vendors"
+
+
+# ---------- SEC-01: lockout, no username enumeration, password policy ----------
+
+from datetime import timedelta
+
+import auth
+from models import User, db
+
+
+def fail_logins(client, username, times):
+    return [login(client, username, "wrong-password-123") for _ in range(times)]
+
+
+def test_account_locks_after_repeated_failures(client):
+    fail_logins(client, "admin", auth.MAX_FAILED_LOGINS)
+    # The right password is refused while the account is locked.
+    assert login(client, "admin").status_code == 401
+
+
+def test_lockout_expires(app, client):
+    fail_logins(client, "admin", auth.MAX_FAILED_LOGINS)
+    with app.app_context():
+        user = db.session.scalar(db.select(User).where(User.username == "admin"))
+        user.locked_until = auth._now() - timedelta(seconds=1)
+        db.session.commit()
+    assert login(client, "admin").status_code == 302
+
+
+def test_success_resets_the_failure_count(client):
+    fail_logins(client, "admin", auth.MAX_FAILED_LOGINS - 1)
+    assert login(client, "admin").status_code == 302
+    client.post("/logout")
+    fail_logins(client, "admin", auth.MAX_FAILED_LOGINS - 1)
+    assert login(client, "admin").status_code == 302
+
+
+def test_failures_look_the_same_for_every_reason(client):
+    unknown = login(client, "nobody", "wrong-password-123")
+    wrong = login(client, "admin", "wrong-password-123")
+    fail_logins(client, "admin", auth.MAX_FAILED_LOGINS)
+    locked = login(client, "admin")
+    bodies = {r.get_data(as_text=True).replace("nobody", "admin") for r in (unknown, wrong, locked)}
+    assert {r.status_code for r in (unknown, wrong, locked)} == {401}
+    assert len(bodies) == 1
+
+
+@pytest.mark.parametrize("password, username, ok", [
+    ("short-pw", "", False),
+    ("x" * 129, "", False),
+    ("Password12345", "", False),
+    ("admin-is-my-password", "admin", False),
+    ("correct horse battery", "admin", True),
+])
+def test_password_policy(password, username, ok):
+    assert (auth.password_problems(password, username) == []) is ok
