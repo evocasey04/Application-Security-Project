@@ -4,9 +4,10 @@ Roles are rows, linked to permissions through role_permissions, so roles can be
 added, removed or merged by changing data. Code only ever asks about permissions.
 """
 import sqlite3
+from datetime import datetime, timezone
 
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Table, event, select
+from sqlalchemy import DDL, CheckConstraint, Column, ForeignKey, Table, event, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import joinedload
 from werkzeug.security import generate_password_hash
@@ -113,6 +114,66 @@ class Vendor(VendorRules, db.Model):
     notice_days = db.Column(db.Integer, nullable=False)
 
     department = db.relationship(Department)
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)  # SQLite stores naive datetimes; kept as UTC
+
+
+class AuditEvent(db.Model):
+    """One row per security-relevant action (SEC-07). Append-only: rows are never updated or deleted.
+
+    The user's id, username and department are copied in rather than linked, so the record
+    stays complete after the account is renamed or deleted.
+    """
+    __tablename__ = "audit_events"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+    user_id = db.Column(db.Integer)  # no foreign key on purpose, see above
+    username = db.Column(db.String(80))
+    action = db.Column(db.String(40), nullable=False)
+    target = db.Column(db.String(255))
+    department = db.Column(db.String(80))
+    outcome = db.Column(db.String(20), nullable=False, default="success")  # success | failure
+    details = db.Column(db.String(500))
+    ip_address = db.Column(db.String(45))
+
+
+# The database itself refuses changes to audit rows, whatever code path tries it.
+for _operation in ("UPDATE", "DELETE"):
+    event.listen(AuditEvent.__table__, "after_create", DDL(
+        f"CREATE TRIGGER audit_events_no_{_operation.lower()} BEFORE {_operation} ON audit_events "
+        "BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END"
+    ).execute_if(dialect="sqlite"))
+
+
+@event.listens_for(AuditEvent, "before_update")
+@event.listens_for(AuditEvent, "before_delete")
+def _audit_events_are_append_only(_mapper, _connection, _target):
+    raise PermissionError("Audit events can't be changed or deleted.")
+
+
+def record_event(**fields) -> AuditEvent:
+    event_row = AuditEvent(**fields)
+    db.session.add(event_row)
+    db.session.commit()
+    return event_row
+
+
+def recent_events(limit: int) -> list[AuditEvent]:
+    return list(db.session.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)))
+
+
+def count_events(actions=None, outcome=None, since=None) -> int:
+    query = select(func.count(AuditEvent.id))
+    if actions:
+        query = query.where(AuditEvent.action.in_(actions))
+    if outcome:
+        query = query.where(AuditEvent.outcome == outcome)
+    if since:
+        query = query.where(AuditEvent.created_at >= since)
+    return db.session.scalar(query)
 
 
 def _vendors_visible_to(user: User):

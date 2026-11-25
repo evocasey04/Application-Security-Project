@@ -100,14 +100,6 @@ _CATEGORIES_BY_DEPARTMENT = {
     "HR": ["HR & payroll", "Collaboration"],
 }
 
-AUDIT_LOG = [
-    {"time": "2026-11-09 09:17", "user": "Alex Morgan", "action": "Imported CSV", "object": "vendor_master_2026-11-09.csv", "status": "Success", "department": "Finance"},
-    {"time": "2026-11-09 08:51", "user": "Priya Shah", "action": "Exported report", "object": "annual-spend-2026.pdf", "status": "Success", "department": "Finance"},
-    {"time": "2026-11-09 08:12", "user": "Sam O'Neill", "action": "Updated vendor", "object": "CloudHost Ltd", "status": "Approved", "department": "Engineering"},
-    {"time": "2026-11-08 16:32", "user": "Jordan Lee", "action": "Reviewed audit trail", "object": "Renewal risk ", "status": "Viewed", "department": "Risk & Compliance"},
-    {"time": "2026-11-07 15:09", "user": "Alex Morgan", "action": "Reset MFA", "object": "Olivia Grant", "status": "Security", "department": "Operations"},
-    {"time": "2026-11-07 13:24", "user": "Maria Chen", "action": "Submitted forecast", "object": "Q4 forecast.xlsx", "status": "Success", "department": "Finance"},
-]
 
 
 def generate_vendors() -> list[dict]:

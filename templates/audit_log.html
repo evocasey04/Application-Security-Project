@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros/ui.html" import icon %}
+{% from "macros/ui.html" import icon, empty_state %}
 
 {% block title %}Audit log{% endblock %}
 
@@ -8,10 +8,9 @@
   <div>
     <p class="page-header__eyebrow">Security and compliance</p>
     <h1 class="page-header__title">Audit log</h1>
-    <p class="page-header__meta">Recent activity across vendor, access and financial controls</p>
+    <p class="page-header__meta">Sign-ins, vendor changes and account changes, recorded by the application. Read-only.</p>
   </div>
   <div class="page-header__actions">
-    <a class="btn btn--secondary" href="#">{{ icon('download') }}Export log</a>
     <a class="btn btn--primary" href="{{ url_for('dashboard') }}">{{ icon('dashboard') }}Dashboard</a>
   </div>
 </header>
@@ -20,29 +19,29 @@
   <article class="card mini-stat">
     <span class="mini-stat__icon">{{ icon('audit') }}</span>
     <div>
-      <p class="mini-stat__label">Events today</p>
-      <p class="mini-stat__value figure">{{ events|length }}</p>
+      <p class="mini-stat__label">Events recorded</p>
+      <p class="mini-stat__value figure">{{ total }}</p>
     </div>
   </article>
   <article class="card mini-stat">
     <span class="mini-stat__icon">{{ icon('alert-circle') }}</span>
     <div>
-      <p class="mini-stat__label">Security alerts</p>
-      <p class="mini-stat__value figure">02</p>
+      <p class="mini-stat__label">Failed sign-ins (24 h)</p>
+      <p class="mini-stat__value figure">{{ failed_logins }}</p>
     </div>
   </article>
   <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('check-circle') }}</span>
+    <span class="mini-stat__icon">{{ icon('users') }}</span>
     <div>
-      <p class="mini-stat__label">Approved actions</p>
-      <p class="mini-stat__value figure">{{ events | selectattr('status', 'in', ['Approved','Success']) | list | length }}</p>
+      <p class="mini-stat__label">User and role changes</p>
+      <p class="mini-stat__value figure">{{ user_changes }}</p>
     </div>
   </article>
   <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('clock') }}</span>
+    <span class="mini-stat__icon">{{ icon('building') }}</span>
     <div>
-      <p class="mini-stat__label">Last reviewed</p>
-      <p class="mini-stat__value figure">09:18</p>
+      <p class="mini-stat__label">Vendor changes</p>
+      <p class="mini-stat__value figure">{{ vendor_changes }}</p>
     </div>
   </article>
 </section>
@@ -51,39 +50,38 @@
   <header class="card__header">
     <div>
       <h2 class="card__title" id="audit-table-title">Recent activity</h2>
-      <p class="card__subtitle">Complete log of changes, exports and access events captured by the application</p>
+      <p class="card__subtitle">Newest first, latest {{ page_size }} events. Times are UTC.</p>
     </div>
   </header>
 
+  {% if events %}
   <div class="table-wrap">
     <table class="table table--interactive">
       <thead>
         <tr>
-          <th scope="col">Time</th>
+          <th scope="col">Time (UTC)</th>
           <th scope="col">User</th>
           <th scope="col">Action</th>
           <th scope="col">Object</th>
           <th scope="col">Department</th>
+          <th scope="col">Details</th>
           <th scope="col">Result</th>
         </tr>
       </thead>
       <tbody>
         {% for event in events %}
         <tr>
-          <td>{{ event.time }}</td>
-          <td>{{ event.user }}</td>
+          <td class="figure">{{ event.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+          <td>{{ event.username or '—' }}</td>
           <td>{{ event.action }}</td>
-          <td>{{ event.object }}</td>
-          <td>{{ event.department }}</td>
+          <td>{{ event.target or '—' }}</td>
+          <td>{{ event.department or '—' }}</td>
+          <td>{{ event.details or '' }}{% if event.ip_address %} <span class="user-cell__meta">from {{ event.ip_address }}</span>{% endif %}</td>
           <td>
-            {% if event.status == 'Success' %}
-              <span class="audit-tag audit-tag--success">Success</span>
-            {% elif event.status == 'Approved' %}
-              <span class="audit-tag audit-tag--info">Approved</span>
-            {% elif event.status == 'Security' %}
-              <span class="audit-tag audit-tag--warning">Security</span>
+            {% if event.outcome == 'failure' %}
+              <span class="audit-tag audit-tag--warning">Failed</span>
             {% else %}
-              <span class="audit-tag audit-tag--neutral">{{ event.status }}</span>
+              <span class="audit-tag audit-tag--success">Success</span>
             {% endif %}
           </td>
         </tr>
@@ -91,5 +89,8 @@
       </tbody>
     </table>
   </div>
+  {% else %}
+  {{ empty_state('audit', 'No events yet', 'Sign-ins and changes will appear here as they happen.') }}
+  {% endif %}
 </section>
 {% endblock %}

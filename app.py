@@ -14,7 +14,7 @@ import re
 import secrets
 import sys
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
@@ -388,6 +388,41 @@ def csrf_ok():
     return bool(expected) and hmac.compare_digest(expected.encode(), sent.encode())
 
 
+# ---------- Audit trail (SEC-07) ----------
+
+AUDIT_PAGE_SIZE = 200
+VENDOR_ACTIONS = ["Created vendor", "Updated vendor", "Deleted vendor", "Imported CSV"]
+USER_ACTIONS = ["Created user", "Updated user", "Changed role", "Deleted user"]
+
+
+def audit_text(value, limit):
+    """Values are stored as plain text: control characters removed (no forged log lines) and length-capped."""
+    if value is None:
+        return None
+    return "".join(ch for ch in str(value) if unicodedata.category(ch) not in ("Cc", "Cf"))[:limit]
+
+
+def audit(action, target=None, *, department=None, outcome="success", details=None, user=None, username=None):
+    """Write one audit event for the signed-in user (or the given user / attempted username)."""
+    user = user if user is not None else g.get("user")
+    if user is not None:
+        username = user.username
+        # Events about an object use the object's department; sign-in events use the user's.
+        if target is None and department is None and user.department is not None:
+            department = user.department.name
+    models.record_event(
+        user_id=user.id if user is not None else None,
+        username=audit_text(username, 80),
+        action=action,
+        target=audit_text(target, 255),
+        department=audit_text(department, 80),
+        outcome=outcome,
+        details=audit_text(details, 500),
+        ip_address=audit_text(request.remote_addr, 45),
+    )
+
+
+
 def create_app(config=None):
     app = Flask(__name__)
     os.makedirs(app.instance_path, exist_ok=True)
@@ -483,8 +518,15 @@ def create_app(config=None):
         username = request.form.get("username", "").strip().lower()
         user = auth.authenticate(username, request.form.get("password", ""))
         if user is None:
+            # SEC-07: the reason goes in the log only; the page still shows the same message for every failure.
+            account = models.get_user_by_username(username)
+            reason = ("Unknown username" if account is None
+                      else "Account locked" if auth.is_locked(account) else "Wrong password")
+            audit("Failed sign-in", username=username or "(blank)", outcome="failure", details=reason,
+                  department=account.department.name if account is not None and account.department else None)
             return render_template("login.html", next_url=next_url, username=username, login_failed=True), 401
 
+        audit("Signed in", user=user)
         # A fresh session at login: nothing from before sign-in carries over (no session fixation).
         session.clear()
         session["sid"] = auth.start_session(user)
@@ -572,6 +614,7 @@ def create_app(config=None):
             flash("Check the highlighted fields and try again.", "error")
             return render_vendor_form(values, errors)
         vendor = models.create_vendor(fields)
+        audit("Created vendor", vendor.name, department=vendor.department.name, details=f"Vendor #{vendor.id}")
         flash(f"{vendor.name} was added.", "success")
         return redirect(url_for("vendor_detail", vendor_id=vendor.id))
 
@@ -595,7 +638,15 @@ def create_app(config=None):
         if errors:
             flash("Check the highlighted fields and try again.", "error")
             return render_vendor_form(values, errors, vendor)
+        before = vendor_form_values(vendor)
+        old_department = vendor.department.name
+        changed = [key for key, value in fields.items()
+                   if (value.isoformat() if isinstance(value, date) else str(value)) != str(before[key])]
         models.update_vendor(vendor, fields)
+        audit("Updated vendor", vendor.name, department=old_department,
+              details=f"Vendor #{vendor.id}; changed: {', '.join(changed) or 'nothing'}"
+                      + (f"; department {old_department} -> {vendor.department.name}"
+                         if old_department != vendor.department.name else ""))
         flash(f"Changes to {fields['name']} were saved.", "success")
         return redirect(url_for("vendor_detail", vendor_id=vendor.id))
 
@@ -605,8 +656,9 @@ def create_app(config=None):
         vendor = vendor_or_404(vendor_id)
         if request.method == "GET":
             return render_template("vendor_delete.html", v=vendor)
-        name = vendor.name
+        name, vendor_ref, department = vendor.name, f"Vendor #{vendor.id}", vendor.department.name
         models.delete_vendor(vendor)
+        audit("Deleted vendor", name, department=department, details=vendor_ref)
         flash(f"{name} was deleted.", "success")
         return redirect(url_for("vendors"))
 
@@ -674,9 +726,13 @@ def create_app(config=None):
         file_name = (upload.filename or "")[:120] if upload else ""
         vendors, errors = read_import_file(upload, allowed_vendor_departments())
         if errors:
+            audit("Imported CSV", file_name or "(no file)", outcome="failure",
+                  details=f"Rejected: {len(errors)} problem{'s' if len(errors) != 1 else ''}")
             flash("Nothing was imported. Fix the problems below and upload the file again.", "error")
             return render_import(errors, file_name)
-        models.create_vendors(vendors)
+        created = models.create_vendors(vendors)
+        audit("Imported CSV", file_name, details=f"{len(created)} vendors added: Vendor #{created[0].id}"
+                                                 f" to #{created[-1].id}")
         flash(f"Imported {len(vendors)} vendor{'s' if len(vendors) != 1 else ''} from {file_name}.", "success")
         return redirect(url_for("vendors"))
 
@@ -723,6 +779,8 @@ def create_app(config=None):
             flash("Check the highlighted fields and try again.", "error")
             return render_user_form(values, errors)
         user = models.create_user(fields)
+        audit("Created user", user.username, department=user.department.name if user.department else None,
+              details=f"Role: {user.role.label}")
         flash(f"{user.name} was added.", "success")
         return redirect(url_for("users"))
 
@@ -736,7 +794,17 @@ def create_app(config=None):
         if errors:
             flash("Check the highlighted fields and try again.", "error")
             return render_user_form(values, errors, user)
+        before = user_form_values(user)
+        old_role = user.role.label
         models.update_user(user, fields)
+        department = user.department.name if user.department else None
+        if user.role.label != old_role:
+            audit("Changed role", user.username, department=department, details=f"{old_role} -> {user.role.label}")
+        changed = [key for key in ("username", "name", "department") if values[key] != before[key]]
+        if fields["password"]:
+            changed.append("password")
+        if changed:
+            audit("Updated user", user.username, department=department, details="Changed: " + ", ".join(changed))
         flash(f"Changes to {user.name} were saved.", "success")
         return redirect(url_for("users"))
 
@@ -749,16 +817,27 @@ def create_app(config=None):
             return redirect(url_for("users"))
         if request.method == "GET":
             return render_template("user_delete.html", u=user)
-        name = user.name
+        name, username, role = user.name, user.username, user.role.label
+        department = user.department.name if user.department else None
         models.delete_user(user)
+        audit("Deleted user", username, department=department, details=f"Role was {role}")
         flash(f"{name} was deleted.", "success")
         return redirect(url_for("users"))
 
     @app.get("/audit_log")
     @app.get("/audit")
     def audit_log():
-        require("view_audit")
-        return render_template("audit_log.html", events=data.AUDIT_LOG)
+        require("view_audit")  # admins and auditors only; the trail is read-only, no route changes it
+        day_ago = models.utcnow() - timedelta(hours=24)
+        return render_template(
+            "audit_log.html",
+            events=models.recent_events(AUDIT_PAGE_SIZE),
+            page_size=AUDIT_PAGE_SIZE,
+            total=models.count_events(),
+            failed_logins=models.count_events(["Failed sign-in"], since=day_ago),
+            user_changes=models.count_events(USER_ACTIONS),
+            vendor_changes=models.count_events(VENDOR_ACTIONS),
+        )
 
     def make_placeholder(title, permission):
         def view():
