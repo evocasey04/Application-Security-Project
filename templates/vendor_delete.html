@@ -23,6 +23,7 @@
   </dl>
 
   <form class="confirm__actions" method="post" action="{{ url_for('vendor_delete', vendor_id=v.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <a class="btn btn--secondary" href="{{ url_for('vendor_detail', vendor_id=v.id) }}">Keep vendor</a>
     <button class="btn btn--danger" type="submit">{{ icon('trash') }}Delete vendor</button>
   </form>

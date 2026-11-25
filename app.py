@@ -6,8 +6,10 @@ import and audit pages. All data is synthetic.
 Run:  python -m scripts.seed   (once, to build the database)
       python app.py            ->  http://127.0.0.1:5057
 """
+import hmac
 import os
 import re
+import secrets
 import sys
 import unicodedata
 from datetime import date, datetime
@@ -256,6 +258,48 @@ def check_secret_key(key):
         )
 
 
+# ---------- CSRF and security headers (SEC-03) ----------
+
+CSRF_FIELD = "csrf_token"
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+# Everything is served from this site: no inline scripts or styles, no CDNs, no framing.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self'",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",  # for browsers that ignore frame-ancestors
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+
+def csrf_token():
+    """The CSRF token for this session, created on first use. Login and logout clear it, so it changes with each sign-in."""
+    if CSRF_FIELD not in session:
+        session[CSRF_FIELD] = secrets.token_urlsafe(32)
+    return session[CSRF_FIELD]
+
+
+def csrf_ok():
+    expected = session.get(CSRF_FIELD)
+    sent = request.form.get(CSRF_FIELD, "")
+    return bool(expected) and hmac.compare_digest(expected.encode(), sent.encode())
+
+
 def create_app(config=None):
     app = Flask(__name__)
     os.makedirs(app.instance_path, exist_ok=True)
@@ -280,6 +324,24 @@ def create_app(config=None):
     )
     app.jinja_env.filters["gbp"] = lambda value: f"£{value:,.0f}"
     app.jinja_env.filters["dmy"] = lambda d: f"{d.day} {d:%b %Y}"
+
+    app.jinja_env.globals["csrf_token"] = csrf_token
+
+    @app.before_request
+    def check_csrf():
+        # Runs before anything else, so a forged request changes nothing, the login and logout forms included.
+        if request.method not in SAFE_METHODS and not csrf_ok():
+            abort(400)
+
+    @app.after_request
+    def add_security_headers(response):
+        response.headers.update(SECURITY_HEADERS)
+        if request.endpoint != "static":
+            # Pages hold department spend data, so don't let the browser or a proxy keep copies.
+            response.headers["Cache-Control"] = "no-store"
+        if request.is_secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
 
     @app.before_request
     def load_user():

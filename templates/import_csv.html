@@ -57,6 +57,7 @@
     </header>
     <div class="card__body">
       <form method="post" action="{{ url_for('import_csv') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         <div class="upload-box" tabindex="0" aria-label="Upload a CSV file">
           {{ icon('upload') }}

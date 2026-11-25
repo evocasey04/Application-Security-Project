@@ -18,6 +18,7 @@
 
 <form class="card form-card reveal" method="post" novalidate
       action="{{ url_for('user_edit', user_id=user.id) if editing else url_for('user_new') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
   <fieldset class="form-section">
     <legend class="form-section__title">Account</legend>

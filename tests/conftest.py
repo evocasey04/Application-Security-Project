@@ -1,6 +1,7 @@
 import shutil
 
 import pytest
+from flask.testing import FlaskClient
 
 from app import create_app
 from models import db
@@ -9,12 +10,28 @@ from scripts.seed import seed_database
 PASSWORD = "test-only-password-4013"
 
 
+class CsrfClient(FlaskClient):
+    """Sends the session's CSRF token with every POST, as the real forms do (SEC-03).
+
+    Pass csrf=False to post without it, as a forged cross-site request would.
+    """
+
+    def post(self, *args, csrf=True, **kwargs):
+        if csrf:
+            with self.session_transaction() as sess:
+                token = sess.setdefault("csrf_token", "test-csrf-token")
+            kwargs["data"] = {"csrf_token": token, **(kwargs.get("data") or {})}
+        return super().post(*args, **kwargs)
+
+
 def make_app(path):
-    return create_app({
+    app = create_app({
         "TESTING": True,
         "SECRET_KEY": "test-only-key",
         "SQLALCHEMY_DATABASE_URI": f"sqlite:///{path}",
     })
+    app.test_client_class = CsrfClient
+    return app
 
 
 @pytest.fixture(scope="session")

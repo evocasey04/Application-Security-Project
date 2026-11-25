@@ -22,6 +22,7 @@
 
 <form class="card form-card reveal" method="post" novalidate
       action="{{ url_for('vendor_edit', vendor_id=vendor.id) if editing else url_for('vendor_new') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
   <fieldset class="form-section">
     <legend class="form-section__title">Vendor</legend>

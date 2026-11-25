@@ -22,6 +22,7 @@
   </dl>
 
   <form class="confirm__actions" method="post" action="{{ url_for('user_delete', user_id=u.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <a class="btn btn--secondary" href="{{ url_for('users') }}">Keep user</a>
     <button class="btn btn--danger" type="submit">{{ icon('trash') }}Delete user</button>
   </form>
