@@ -154,6 +154,14 @@ def create_vendor(fields: dict) -> Vendor:
     return vendor
 
 
+def create_vendors(rows: list[dict]) -> list[Vendor]:
+    """Add several vendors in one transaction, so a CSV import is all-or-nothing (SEC-06)."""
+    vendors = [Vendor(**_vendor_columns(fields)) for fields in rows]
+    db.session.add_all(vendors)
+    db.session.commit()
+    return vendors
+
+
 def update_vendor(vendor: Vendor, fields: dict) -> Vendor:
     for key, value in _vendor_columns(fields).items():
         setattr(vendor, key, value)

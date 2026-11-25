@@ -11,94 +11,34 @@
     <p class="page-header__meta">Daily raw spend upload and validation checks</p>
   </div>
   <div class="page-header__actions">
-    <a class="btn btn--secondary" href="#">{{ icon('download') }}Download template</a>
+    <a class="btn btn--secondary" href="{{ url_for('import_template') }}">{{ icon('download') }}Download template</a>
     <a class="btn btn--primary" href="{{ url_for('dashboard') }}">{{ icon('dashboard') }}Back to dashboard</a>
   </div>
 </header>
-
-<section class="panel-grid reveal" aria-label="Import status overview">
-  <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('upload') }}</span>
-    <div>
-      <p class="mini-stat__label">Files queued</p>
-      <p class="mini-stat__value figure">03</p>
-    </div>
-  </article>
-  <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('check-circle') }}</span>
-    <div>
-      <p class="mini-stat__label">Validated rows</p>
-      <p class="mini-stat__value figure">1,428</p>
-    </div>
-  </article>
-  <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('alert-circle') }}</span>
-    <div>
-      <p class="mini-stat__label">Warnings</p>
-      <p class="mini-stat__value figure">14</p>
-    </div>
-  </article>
-  <article class="card mini-stat">
-    <span class="mini-stat__icon">{{ icon('clock') }}</span>
-    <div>
-      <p class="mini-stat__label">Last sync</p>
-      <p class="mini-stat__value figure">09:15</p>
-    </div>
-  </article>
-</section>
 
 <div class="layout-grid reveal">
   <section class="card" aria-labelledby="upload-box-title">
     <header class="card__header">
       <div>
         <h2 class="card__title" id="upload-box-title">Upload a new file</h2>
-        <p class="card__subtitle">CSV files are validated before they update the vendor data set</p>
+        <p class="card__subtitle">Every row is checked before anything is added. If any row fails, nothing is imported.</p>
       </div>
     </header>
     <div class="card__body">
-      <form method="post" action="{{ url_for('import_csv') }}">
+      <form method="post" action="{{ url_for('import_csv') }}" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-        <div class="upload-box" tabindex="0" aria-label="Upload a CSV file">
-          {{ icon('upload') }}
-          <div>
-            <p class="upload-box__title">Drop your file here</p>
-            <p class="upload-box__meta">or click to browse from your device</p>
-          </div>
-        </div>
-
         <div class="field">
-          <label class="field__label" for="file_name">File name</label>
-          <input class="input" id="file_name" name="file_name" value="vendor_master_2026-11-09.csv" type="text">
-        </div>
-
-        <div class="field-row">
-          <div class="field">
-            <label class="field__label" for="import_mode">Import mode</label>
-            <select class="select" id="import_mode" name="import_mode">
-              <option>Append new rows</option>
-              <option selected>Upsert vendor records</option>
-              <option>Replace existing data</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label class="field__label" for="delimiter">Delimiter</label>
-            <select class="select" id="delimiter" name="delimiter">
-              <option selected>Comma (,)</option>
-              <option>Semi-colon (;)</option>
-              <option>Tab</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="field">
-          <label class="field__label" for="notes">Import notes</label>
-          <input class="input" id="notes" name="notes" value="Quarterly refresh from procurement system" type="text">
+          <label class="upload-box" for="file">
+            {{ icon('upload') }}
+            <span>
+              <span class="upload-box__title">Choose a CSV file</span>
+              <span class="upload-box__meta">.csv only, UTF-8, up to {{ max_kb }} KB and {{ max_rows }} rows</span>
+            </span>
+          </label>
+          <input class="input" id="file" name="file" type="file" accept=".csv,text/csv" required>
         </div>
 
         <div class="form-actions">
-          <button class="btn btn--secondary" type="button">Validate file</button>
           <button class="btn btn--primary" type="submit">{{ icon('upload') }}Import CSV</button>
         </div>
       </form>
@@ -108,55 +48,68 @@
   <aside class="card" aria-labelledby="mapping-title">
     <header class="card__header">
       <div>
-        <h2 class="card__title" id="mapping-title">Column mapping</h2>
-        <p class="card__subtitle">Expected fields for a valid vendor import</p>
+        <h2 class="card__title" id="mapping-title">Columns</h2>
+        <p class="card__subtitle">The first row must be these names, in this order</p>
       </div>
     </header>
     <div class="card__body">
       <ul class="map-list">
-        <li><span>Vendor name</span><strong>vendor_name</strong></li>
-        <li><span>Department</span><strong>department</strong></li>
-        <li><span>Annual spend</span><strong>annual_cost</strong></li>
-        <li><span>Utilisation</span><strong>utilisation_pct</strong></li>
-        <li><span>Renewal date</span><strong>contract_renewal</strong></li>
-        <li><span>Auto-renew</span><strong>auto_renew_flag</strong></li>
+        {% for column in columns %}
+        <li><span>{{ example_row[loop.index0] }}</span><strong>{{ column }}</strong></li>
+        {% endfor %}
       </ul>
     </div>
   </aside>
 </div>
 
-<section class="card reveal" aria-labelledby="recent-imports-title">
+<section class="card reveal" aria-labelledby="rules-title">
   <header class="card__header">
     <div>
-      <h2 class="card__title" id="recent-imports-title">Recent imports</h2>
-      <p class="card__subtitle">Last three uploads and their validation status</p>
+      <h2 class="card__title" id="rules-title">What each row is checked for</h2>
+      <p class="card__subtitle">The same rules as the Add vendor form</p>
+    </div>
+  </header>
+  <div class="card__body">
+    <ul class="map-list">
+      <li><span>department</span><strong>{{ departments | join(', ') if departments else 'None available' }}</strong></li>
+      <li><span>category</span><strong>one of the {{ categories | length }} vendor categories</strong></li>
+      <li><span>annual_cost, utilisation, notice_days</span><strong>whole numbers</strong></li>
+      <li><span>renewal_date</span><strong>YYYY-MM-DD</strong></li>
+      <li><span>auto_renew</span><strong>yes or no</strong></li>
+      <li><span>Any value</span><strong>can't start with = + - @ or a tab</strong></li>
+    </ul>
+  </div>
+</section>
+
+{% if errors %}
+<section class="card reveal" aria-labelledby="import-errors-title">
+  <header class="card__header">
+    <div>
+      <h2 class="card__title" id="import-errors-title">Problems in {{ file_name or 'the upload' }}</h2>
+      <p class="card__subtitle">Nothing was imported. Row numbers count the column-name row as row 1.</p>
     </div>
   </header>
   <div class="table-wrap">
     <table class="table">
       <thead>
         <tr>
-          <th scope="col">File</th>
-          <th scope="col">Rows</th>
-          <th scope="col">Status</th>
-          <th scope="col">Imported</th>
+          <th scope="col">Row</th>
+          <th scope="col">Problem</th>
         </tr>
       </thead>
       <tbody>
-        {% for row in recent_sources %}
+        {% for row, message in errors %}
         <tr>
-          <th scope="row">{{ row.name }}</th>
-          <td class="figure">{{ row.rows }}</td>
-          <td>
-            <span class="audit-tag audit-tag--{{ 'success' if row.status == 'Imported' else 'warning' if row.status == 'Warnings' else 'info' }}">
-              {{ row.status }}
-            </span>
-          </td>
-          <td>{{ row.time }}</td>
+          <td class="figure">{{ row if row else '—' }}</td>
+          <td>{{ message }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% if hidden_errors %}
+  <p class="card__body">…and {{ hidden_errors }} more. Fix these first, then upload again.</p>
+  {% endif %}
 </section>
+{% endif %}
 {% endblock %}

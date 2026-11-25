@@ -6,7 +6,9 @@ import and audit pages. All data is synthetic.
 Run:  python -m scripts.seed   (once, to build the database)
       python app.py            ->  http://127.0.0.1:5057
 """
+import csv
 import hmac
+import io
 import os
 import re
 import secrets
@@ -16,7 +18,7 @@ from datetime import date, datetime
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
 from sqlalchemy import inspect
 
 import auth
@@ -158,6 +160,92 @@ def clean_search(text):
 def allowed_value(value, allowed):
     """A filter value is used only if it is one of the allowed options; anything else is ignored."""
     return value if value in allowed else ""
+
+
+# ---------- CSV import (SEC-06) ----------
+
+IMPORT_MAX_BYTES = 1024 * 1024  # 1 MB of CSV is several thousand vendors
+IMPORT_MAX_ROWS = 1000
+IMPORT_COLUMNS = ["name", "category", "department", "annual_cost", "utilisation", "renewal_date",
+                  "auto_renew", "notice_days"]
+IMPORT_EXAMPLE_ROW = ["Example Vendor Ltd", "Collaboration", "Finance", "12000", "75", "2027-03-31", "yes", "30"]
+# Spreadsheet apps run a cell starting with one of these as a formula (CSV/formula injection).
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+YES_VALUES = {"yes", "y", "true", "1"}
+NO_VALUES = {"no", "n", "false", "0"}
+IMPORT_ERRORS_SHOWN = 50
+
+
+def read_import_file(upload, departments):
+    """Check an uploaded CSV and every row in it on the server (SEC-06).
+
+    Returns (vendor fields ready for models.py, errors). Each error is (row number or None, message).
+    Rows are checked with the same rules as the add-vendor form, so the department scope applies too.
+    Nothing is imported unless every row passes.
+    """
+    if upload is None or not upload.filename:
+        return [], [(None, "Choose a CSV file to upload.")]
+    if not upload.filename.lower().endswith(".csv"):
+        return [], [(None, "Only .csv files can be imported.")]
+
+    raw = upload.stream.read(IMPORT_MAX_BYTES + 1)
+    if len(raw) > IMPORT_MAX_BYTES:
+        return [], [(None, f"The file is larger than {IMPORT_MAX_BYTES // 1024} KB. Split it into smaller files.")]
+    if b"\x00" in raw:
+        return [], [(None, "The file isn't a plain-text CSV.")]
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return [], [(None, "Save the file as CSV UTF-8 and try again.")]
+
+    try:
+        rows = list(csv.reader(io.StringIO(text, newline="")))
+    except csv.Error:
+        return [], [(None, "The file couldn't be read as CSV. Check for unclosed quotes.")]
+    rows = [row for row in rows if any(cell.strip() for cell in row)]
+    if not rows:
+        return [], [(None, "The file is empty.")]
+
+    header = [cell.strip().lower() for cell in rows[0]]
+    if header != IMPORT_COLUMNS:
+        return [], [(1, "The first row must be exactly these column names: " + ", ".join(IMPORT_COLUMNS) + ".")]
+    body = rows[1:]
+    if not body:
+        return [], [(None, "The file has column names but no vendor rows.")]
+    if len(body) > IMPORT_MAX_ROWS:
+        return [], [(None, f"The file has {len(body):,} rows. Import {IMPORT_MAX_ROWS:,} or fewer at a time.")]
+
+    vendors, errors = [], []
+    for number, row in enumerate(body, start=2):
+        if len(row) != len(IMPORT_COLUMNS):
+            errors.append((number, f"Expected {len(IMPORT_COLUMNS)} values but found {len(row)}."))
+            continue
+        cells = dict(zip(IMPORT_COLUMNS, row))
+
+        formula_cells = [column for column, value in cells.items()
+                         if value.startswith(FORMULA_PREFIXES) or value.strip().startswith(FORMULA_PREFIXES)]
+        if formula_cells:
+            errors.append((number, f"{', '.join(formula_cells)}: values can't start with =, +, -, @ or a tab, "
+                                   "because spreadsheet apps run them as formulas."))
+            continue
+
+        auto_renew = cells["auto_renew"].strip().lower()
+        if auto_renew in YES_VALUES:
+            cells["auto_renew"] = "on"
+        elif auto_renew in NO_VALUES:
+            cells["auto_renew"] = ""
+        else:
+            errors.append((number, "auto_renew: use yes or no."))
+            continue
+
+        _, fields, field_errors = parse_vendor_form(cells, departments)
+        if field_errors:
+            if "renewal_date" in field_errors and not field_errors["renewal_date"].startswith("Enter a renewal date between"):
+                field_errors["renewal_date"] = "Enter the date as YYYY-MM-DD, for example 2027-03-31."
+            errors.extend((number, f"{column}: {message}") for column, message in field_errors.items())
+        else:
+            vendors.append(fields)
+    return vendors, errors
 
 
 def vendor_form_values(vendor=None):
@@ -311,6 +399,9 @@ def create_app(config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SPENDSCOPE_INSECURE_COOKIES") != "1",
+        # SEC-06: bigger requests are refused before they are read. Leaves room above the
+        # 1 MB CSV limit for the rest of the form, so normal oversize files get a clear message.
+        MAX_CONTENT_LENGTH=2 * 1024 * 1024,
     )
     app.config.update(config or {})
     if not app.config.get("TESTING"):
@@ -554,26 +645,50 @@ def create_app(config=None):
             scope=scope_label(),
         )
 
+    # ---------- Import (SEC-06) ----------
+
+    def render_import(errors=None, file_name=None):
+        errors = errors or []
+        return render_template(
+            "import_csv.html",
+            columns=IMPORT_COLUMNS,
+            example_row=IMPORT_EXAMPLE_ROW,
+            max_kb=IMPORT_MAX_BYTES // 1024,
+            max_rows=IMPORT_MAX_ROWS,
+            departments=allowed_vendor_departments(),
+            categories=data.CATEGORIES,
+            errors=errors[:IMPORT_ERRORS_SHOWN],
+            hidden_errors=max(len(errors) - IMPORT_ERRORS_SHOWN, 0),
+            file_name=file_name,
+        ), 400 if errors else 200
+
     @app.get("/import_csv")
     @app.get("/import")
     @app.post("/import_csv")
     def import_csv():
         require("import_csv")
-        if request.method == "POST":
-            file_name = request.form.get("file_name") or "spend_import.csv"
-            flash(f"{file_name} was queued for validation and import.", "success")
-            return redirect(url_for("import_csv"))
+        if request.method == "GET":
+            return render_import()
 
-        recent_sources = [
-            {"name": "vendor_master_2026-11-09.csv", "status": "Validated", "rows": 1428, "time": "Today, 09:15"},
-            {"name": "finance_spend_snapshot.csv", "status": "Imported", "rows": 975, "time": "Yesterday, 14:40"},
-            {"name": "renewal_changes_2026-11-08.csv", "status": "Warnings", "rows": 312, "time": "Fri, 14:00"},
-        ]
-        return render_template(
-            "import_csv.html",
-            recent_sources=recent_sources,
-            preview_rows=vendors_for(g.user)[:5],
-        )
+        upload = request.files.get("file")
+        file_name = (upload.filename or "")[:120] if upload else ""
+        vendors, errors = read_import_file(upload, allowed_vendor_departments())
+        if errors:
+            flash("Nothing was imported. Fix the problems below and upload the file again.", "error")
+            return render_import(errors, file_name)
+        models.create_vendors(vendors)
+        flash(f"Imported {len(vendors)} vendor{'s' if len(vendors) != 1 else ''} from {file_name}.", "success")
+        return redirect(url_for("vendors"))
+
+    @app.get("/import_csv/template")
+    def import_template():
+        require("import_csv")
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator="\r\n")
+        writer.writerow(IMPORT_COLUMNS)
+        writer.writerow(IMPORT_EXAMPLE_ROW)
+        return Response(out.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=vendor_import_template.csv"})
 
     # ---------- Users ----------
 
@@ -664,11 +779,13 @@ def create_app(config=None):
     @app.errorhandler(400)
     @app.errorhandler(403)
     @app.errorhandler(404)
+    @app.errorhandler(413)
     def error_page(error):
         messages = {
             400: ("Request could not be processed", "The form may have expired. Go back, refresh the page and try again."),
             403: ("You don't have access to this page", "Your role doesn't include this area. Ask an admin if you need access."),
             404: ("Page not found", "The page doesn't exist, or you don't have access to it."),
+            413: ("File too large", "The upload was over the size limit. Split the file into smaller files and try again."),
         }
         title, message = messages[error.code]
         return render_template("error.html", title=title, message=message, code=error.code), error.code
