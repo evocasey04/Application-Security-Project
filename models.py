@@ -77,6 +77,23 @@ class User(db.Model):
         return any(p.key == permission for p in self.role.permissions)
 
 
+class UserSession(db.Model):
+    """A signed-in session, kept on the server so logout and the idle timeout really end it (SEC-02).
+
+    The cookie only holds a random token; the table stores its SHA-256 hash, so a copy of the
+    database can't be used to sign in.
+    """
+    __tablename__ = "user_sessions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    user_id = db.Column(db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False)  # naive UTC
+    last_seen = db.Column(db.DateTime, nullable=False)  # naive UTC; the idle timeout counts from here
+
+    user = db.relationship(User)
+
+
 class Vendor(VendorRules, db.Model):
     __tablename__ = "vendors"
     __table_args__ = (

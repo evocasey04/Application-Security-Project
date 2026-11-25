@@ -11,6 +11,7 @@ import re
 import sys
 import unicodedata
 from datetime import date, datetime
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
@@ -226,20 +227,50 @@ def user_form_values(user=None):
     }
 
 
-def load_session_user():
-    user_id = session.get("user_id")
-    return db.session.get(User, user_id) if user_id is not None else None
+MIN_SECRET_KEY_LENGTH = 32
+PLACEHOLDER_SECRET_KEYS = {"change-me", "dev-secret-key"}
+
+
+def safe_next(url):
+    """Return url only if it is a path on this site, otherwise None (SEC-02: no open redirects).
+
+    Rejects absolute URLs, scheme-relative //host and /\\host (browsers treat \\ as /), and
+    anything with control characters or spaces that a browser might strip or reinterpret.
+    """
+    if not url or not url.startswith("/") or url.startswith(("//", "/\\")):
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Zs") for ch in url):
+        return None
+    parts = urlsplit(url)
+    if parts.scheme or parts.netloc:
+        return None
+    return url
+
+
+def check_secret_key(key):
+    """Refuse to start with a missing, placeholder or short secret key, since it signs every session cookie."""
+    if not key or key in PLACEHOLDER_SECRET_KEYS or len(key) < MIN_SECRET_KEY_LENGTH:
+        raise RuntimeError(
+            f"Set SPENDSCOPE_SECRET_KEY in .env to a random value of at least {MIN_SECRET_KEY_LENGTH} characters. "
+            'Generate one: python -c "import secrets; print(secrets.token_hex(32))"'
+        )
 
 
 def create_app(config=None):
     app = Flask(__name__)
     os.makedirs(app.instance_path, exist_ok=True)
     app.config.update(
-        SECRET_KEY=os.environ.get("SPENDSCOPE_SECRET_KEY", "dev-secret-key"),
+        SECRET_KEY=os.environ.get("SPENDSCOPE_SECRET_KEY"),
         SQLALCHEMY_DATABASE_URI=os.environ.get("SPENDSCOPE_DATABASE_URL")
         or "sqlite:///" + os.path.join(app.instance_path, "spendscope.db"),
+        # SEC-02 cookie flags. Secure is on by default; browsers still accept it on http://127.0.0.1.
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("SPENDSCOPE_INSECURE_COOKIES") != "1",
     )
     app.config.update(config or {})
+    if not app.config.get("TESTING"):
+        check_secret_key(app.config["SECRET_KEY"])
     db.init_app(app)
 
     app.jinja_env.globals.update(
@@ -254,7 +285,12 @@ def create_app(config=None):
     def load_user():
         if request.endpoint == "static":
             return
-        g.user = load_session_user()
+        g.user, expired = auth.resume_session(session.get("sid"))
+        if g.user is None and "sid" in session:
+            # The server no longer knows this session (logged out, timed out or user deleted).
+            session.clear()
+            if expired:
+                flash("You were signed out after 30 minutes of inactivity. Sign in again to continue.", "info")
 
         # Every route needs a login unless it is explicitly listed here.
         if g.user is None and request.endpoint != "login":
@@ -285,7 +321,7 @@ def create_app(config=None):
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
-        next_url = request.values.get("next")
+        next_url = safe_next(request.values.get("next"))
         if g.user is not None:
             return redirect(next_url or url_for("dashboard"))
         if request.method == "GET":
@@ -296,7 +332,9 @@ def create_app(config=None):
         if user is None:
             return render_template("login.html", next_url=next_url, username=username, login_failed=True), 401
 
-        session["user_id"] = user.id
+        # A fresh session at login: nothing from before sign-in carries over (no session fixation).
+        session.clear()
+        session["sid"] = auth.start_session(user)
         return redirect(next_url or url_for("dashboard"))
 
     @app.get("/")
@@ -556,6 +594,7 @@ def create_app(config=None):
 
     @app.post("/logout")
     def logout():
+        auth.end_session(session.get("sid"))
         session.clear()
         flash("You have been signed out.", "success")
         return redirect(url_for("login"))
@@ -575,9 +614,8 @@ def create_app(config=None):
     return app
 
 
-app = create_app()
-
 if __name__ == "__main__":
+    app = create_app()
     with app.app_context():
         if not inspect(db.engine).has_table("users"):
             sys.exit("The database hasn't been built yet. Run: python -m scripts.seed")

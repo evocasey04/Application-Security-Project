@@ -105,3 +105,91 @@ def test_failures_look_the_same_for_every_reason(client):
 ])
 def test_password_policy(password, username, ok):
     assert (auth.password_problems(password, username) == []) is ok
+
+
+# ---------- SEC-02: server-side sessions, idle timeout, cookie flags, secret key, safe ?next= ----------
+
+from app import check_secret_key, create_app
+from models import UserSession
+
+
+def session_cookie(client):
+    return client.get_cookie("session").value
+
+
+def test_login_starts_a_fresh_session(client):
+    with client.session_transaction() as sess:
+        sess["planted"] = "set before sign-in"
+    login(client, "admin")
+    with client.session_transaction() as sess:
+        assert "planted" not in sess and "sid" in sess
+
+
+def test_each_login_gets_a_new_session_token(client):
+    login(client, "admin")
+    first = session_cookie(client)
+    client.post("/logout")
+    login(client, "admin")
+    assert session_cookie(client) != first
+
+
+def test_logout_ends_the_session_on_the_server(app, client):
+    login(client, "admin")
+    stolen = session_cookie(client)
+    client.post("/logout")
+    with app.app_context():
+        assert db.session.query(UserSession).count() == 0
+
+    replay = app.test_client()
+    replay.set_cookie("session", stolen)
+    assert replay.get("/dashboard").status_code == 302
+
+
+def test_idle_session_times_out(app, client):
+    login(client, "admin")
+    with app.app_context():
+        record = db.session.scalar(db.select(UserSession))
+        record.last_seen = auth._now() - auth.IDLE_TIMEOUT - timedelta(seconds=1)
+        db.session.commit()
+    response = client.get("/dashboard")
+    assert response.status_code == 302 and "/login" in response.headers["Location"]
+    assert "signed out after 30 minutes of inactivity" in client.get("/login").get_data(as_text=True)
+
+
+def test_activity_keeps_the_session_alive(app, client):
+    login(client, "admin")
+    with app.app_context():
+        record = db.session.scalar(db.select(UserSession))
+        record.last_seen = auth._now() - auth.IDLE_TIMEOUT + timedelta(minutes=1)
+        db.session.commit()
+    assert client.get("/dashboard").status_code == 200
+    assert client.get("/dashboard").status_code == 200
+
+
+def test_session_cookie_flags(client):
+    cookie = login(client, "admin").headers["Set-Cookie"]
+    assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=Lax" in cookie
+
+
+@pytest.mark.parametrize("key", [None, "", "change-me", "dev-secret-key", "too-short"])
+def test_weak_secret_key_is_refused(key):
+    with pytest.raises(RuntimeError):
+        check_secret_key(key)
+
+
+def test_app_will_not_start_without_a_secret_key(tmp_path):
+    with pytest.raises(RuntimeError):
+        create_app({"SECRET_KEY": None, "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'x.db'}"})
+
+
+@pytest.mark.parametrize("next_url", [
+    "https://evil.example", "//evil.example", "/\\evil.example", "\\\\evil.example",
+    "javascript:alert(1)", "/\r\nevil", "/\t/evil.example", " /vendors", "vendors",
+])
+def test_next_only_allows_paths_on_this_site(client, next_url):
+    assert login(client, "admin", next=next_url).headers["Location"] == "/dashboard"
+
+
+def test_next_is_checked_when_already_signed_in(client):
+    login(client, "admin")
+    assert client.get("/login?next=//evil.example").headers["Location"] == "/dashboard"

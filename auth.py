@@ -1,10 +1,14 @@
-"""Password checking, login lockout and the password policy (SEC-01)."""
+"""Password checking, login lockout and the password policy (SEC-01); server-side sessions (SEC-02)."""
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from models import User, db
+from models import User, UserSession, db
+
+IDLE_TIMEOUT = timedelta(minutes=30)
 
 MAX_FAILED_LOGINS = 5
 LOCKOUT = timedelta(minutes=15)
@@ -74,3 +78,46 @@ def password_problems(password: str, username: str = "") -> list[str]:
     if username and username.lower() in password.lower():
         problems.append("Don't include your username in the password.")
     return problems
+
+
+# ---------- Sessions (SEC-02) ----------
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def start_session(user: User) -> str:
+    """Record a new session for the user and return the random token to put in the cookie."""
+    token = secrets.token_urlsafe(32)
+    now = _now()
+    db.session.add(UserSession(token_hash=_hash_token(token), user=user, created_at=now, last_seen=now))
+    db.session.commit()
+    return token
+
+
+def resume_session(token: str | None) -> tuple[User | None, bool]:
+    """Return (user, expired) for a session token.
+
+    An unknown token gives (None, False). A session idle for longer than IDLE_TIMEOUT is
+    deleted and gives (None, True). Otherwise its last-seen time is moved on.
+    """
+    if not token:
+        return None, False
+    record = db.session.scalar(select(UserSession).where(UserSession.token_hash == _hash_token(token)))
+    if record is None:
+        return None, False
+    now = _now()
+    if now - record.last_seen > IDLE_TIMEOUT:
+        db.session.delete(record)
+        db.session.commit()
+        return None, True
+    record.last_seen = now
+    db.session.commit()
+    return record.user, False
+
+
+def end_session(token: str | None) -> None:
+    """Delete the session on the server, so the old cookie stops working even if it was copied."""
+    if token:
+        db.session.execute(delete(UserSession).where(UserSession.token_hash == _hash_token(token)))
+        db.session.commit()
