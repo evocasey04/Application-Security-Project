@@ -298,6 +298,20 @@ def parse_user_form(form, editing=None):
         errors["department"] = "Choose a department."
     if editing is None and not values["password"]:
         errors["password"] = "Enter a password."
+    elif values["password"]:
+        # SEC-08: passwords set here follow the same policy as everywhere else (auth.py, SEC-01).
+        problems = auth.password_problems(values["password"], values["username"])
+        if problems:
+            errors["password"] = " ".join(problems)
+
+    if editing is not None and "role" not in errors:
+        new_role = data.ROLES[role_keys[values["role"]]]
+        if editing.id == g.user.id and role_keys[values["role"]] != editing.role.key:
+            # SEC-08: nobody can change their own role, so nobody can promote themselves.
+            errors["role"] = "You can't change your own role. Ask another admin."
+        elif (editing.can("manage_users") and "manage_users" not in new_role["permissions"]
+              and models.count_users_with_permission("manage_users") <= 1):
+            errors["role"] = "This is the last admin account. Make someone else an admin first."
 
     fields = None
     if not errors:
@@ -762,6 +776,8 @@ def create_app(config=None):
             errors=errors,
             roles=[role["label"] for role in data.ROLES.values()],
             departments=data.DEPARTMENTS,
+            password_rule=f"{auth.MIN_PASSWORD_LENGTH} to {auth.MAX_PASSWORD_LENGTH} characters, "
+                          "not a common password, and not containing the username.",
         ), 400 if errors else 200
 
     @app.get("/users")
@@ -814,6 +830,10 @@ def create_app(config=None):
         user = user_or_404(user_id)
         if user.id == g.user.id:
             flash("You can't delete your own account.", "error")
+            return redirect(url_for("users"))
+        if user.can("manage_users") and models.count_users_with_permission("manage_users") <= 1:
+            # SEC-08: always keep at least one account that can manage users.
+            flash("This is the last admin account, so it can't be deleted.", "error")
             return redirect(url_for("users"))
         if request.method == "GET":
             return render_template("user_delete.html", u=user)

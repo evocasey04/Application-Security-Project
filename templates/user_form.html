@@ -27,7 +27,7 @@
       {{ field('username', 'Username', value=values.username, error=errors.username, required=true, attrs={'maxlength': 80, 'autocomplete': 'off'}) }}
       <div class="form-grid__full">
         {{ field('password', 'New password' if editing else 'Password', type='password', error=errors.password, required=not editing,
-                 hint='Leave blank to keep the current password.' if editing else none, autocomplete='new-password') }}
+                 hint=('Leave blank to keep the current password. ' if editing else '') ~ password_rule, autocomplete='new-password') }}
       </div>
     </div>
   </fieldset>

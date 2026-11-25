@@ -244,6 +244,17 @@ def get_user(user_id: int) -> User | None:
     return db.session.get(User, user_id)
 
 
+def count_users_with_permission(permission: str) -> int:
+    """How many accounts hold a permission, e.g. how many can still manage users (SEC-08)."""
+    return db.session.scalar(
+        select(func.count(User.id.distinct()))
+        .join(Role, User.role_id == Role.id)
+        .join(role_permissions, role_permissions.c.role_id == Role.id)
+        .join(Permission, Permission.id == role_permissions.c.permission_id)
+        .where(Permission.key == permission)
+    )
+
+
 def get_user_by_username(username: str) -> User | None:
     return db.session.scalar(select(User).where(User.username == username))
 
