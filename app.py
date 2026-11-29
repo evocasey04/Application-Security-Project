@@ -898,4 +898,7 @@ if __name__ == "__main__":
     with app.app_context():
         if not inspect(db.engine).has_table("users"):
             sys.exit("The database hasn't been built yet. Run: python -m scripts.seed")
-    app.run(debug=True, port=5057)  # 5000 is often reserved on Windows
+    # SEC-03: the Werkzeug debugger answers /console outside Flask, so none of the security headers reach it.
+    # Off unless asked for, and never for a shared or deployed server.
+    debug = os.environ.get("SPENDSCOPE_DEBUG") == "1"
+    app.run(debug=debug, port=5057)  # 5000 is often reserved on Windows
