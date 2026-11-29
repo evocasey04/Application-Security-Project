@@ -9,6 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from models import User, UserSession, db
 
 IDLE_TIMEOUT = timedelta(minutes=30)
+MAX_SESSION_AGE = timedelta(hours=8)  # a working day; then sign in again however active (ASVS 7.3.2)
 
 MAX_FAILED_LOGINS = 5
 LOCKOUT = timedelta(minutes=15)
@@ -108,25 +109,28 @@ def start_session(user: User) -> str:
     return token
 
 
-def resume_session(token: str | None) -> tuple[User | None, bool]:
-    """Return (user, expired) for a session token.
+def resume_session(token: str | None) -> tuple[User | None, str | None]:
+    """Return (user, expired) for a session token, where expired says why a session ended.
 
-    An unknown token gives (None, False). A session idle for longer than IDLE_TIMEOUT is
-    deleted and gives (None, True). Otherwise its last-seen time is moved on.
+    An unknown token gives (None, None). A session idle for longer than IDLE_TIMEOUT gives
+    (None, "idle"); one older than MAX_SESSION_AGE, however active, gives (None, "max_age").
+    Both are deleted. Otherwise its last-seen time is moved on.
     """
     if not token:
-        return None, False
+        return None, None
     record = db.session.scalar(select(UserSession).where(UserSession.token_hash == _hash_token(token)))
     if record is None:
-        return None, False
+        return None, None
     now = _now()
-    if now - record.last_seen > IDLE_TIMEOUT:
+    expired = ("idle" if now - record.last_seen > IDLE_TIMEOUT
+               else "max_age" if now - record.created_at > MAX_SESSION_AGE else None)
+    if expired:
         db.session.delete(record)
         db.session.commit()
-        return None, True
+        return None, expired
     record.last_seen = now
     db.session.commit()
-    return record.user, False
+    return record.user, None
 
 
 def end_session(token: str | None) -> None:

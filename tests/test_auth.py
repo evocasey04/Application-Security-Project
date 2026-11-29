@@ -166,6 +166,29 @@ def test_activity_keeps_the_session_alive(app, client):
     assert client.get("/dashboard").status_code == 200
 
 
+def test_old_session_ends_however_active(app, client):
+    # SEC-02 (v2): absolute session lifetime (ASVS 7.3.2), independent of the idle timeout.
+    login(client, "admin")
+    with app.app_context():
+        record = db.session.scalar(db.select(UserSession))
+        record.created_at = auth._now() - auth.MAX_SESSION_AGE - timedelta(seconds=1)
+        db.session.commit()
+    response = client.get("/dashboard")
+    assert response.status_code == 302 and "/login" in response.headers["Location"]
+    assert "sessions last at most 8 hours" in client.get("/login").get_data(as_text=True)
+    with app.app_context():
+        assert db.session.query(UserSession).count() == 0
+
+
+def test_session_just_under_the_maximum_age_still_works(app, client):
+    login(client, "admin")
+    with app.app_context():
+        record = db.session.scalar(db.select(UserSession))
+        record.created_at = auth._now() - auth.MAX_SESSION_AGE + timedelta(minutes=1)
+        db.session.commit()
+    assert client.get("/dashboard").status_code == 200
+
+
 def test_session_cookie_flags(client):
     cookie = login(client, "admin").headers["Set-Cookie"]
     assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=Lax" in cookie

@@ -491,8 +491,10 @@ def create_app(config=None):
         if g.user is None and "sid" in session:
             # The server no longer knows this session (logged out, timed out or user deleted).
             session.clear()
-            if expired:
+            if expired == "idle":
                 flash("You were signed out after 30 minutes of inactivity. Sign in again to continue.", "info")
+            elif expired == "max_age":
+                flash("You were signed out because sessions last at most 8 hours. Sign in again to continue.", "info")
 
         # Every route needs a login unless it is explicitly listed here.
         if g.user is None and request.endpoint != "login":
