@@ -820,6 +820,8 @@ def create_app(config=None):
         changed = [key for key in ("username", "name", "department") if values[key] != before[key]]
         if fields["password"]:
             changed.append("password")
+            # SEC-02: an old password's sessions must not outlive it. Your own current session is kept.
+            auth.end_user_sessions(user, keep_token=session.get("sid") if user is g.user else None)
         if changed:
             audit("Updated user", user.username, department=department, details="Changed: " + ", ".join(changed))
         flash(f"Changes to {user.name} were saved.", "success")

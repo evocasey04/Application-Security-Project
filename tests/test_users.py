@@ -57,6 +57,49 @@ def test_admin_can_edit_a_user_and_keep_their_password(app, client):
     assert login(client, "owner_mkt", PASSWORD).status_code == 302
 
 
+def test_password_change_signs_the_user_out_everywhere(app, client):
+    # SEC-02 (v2): a session opened with the old password must not outlive it (ASVS 7.4.3).
+    with app.app_context():
+        user_id = user("analyst").id
+    victim = app.test_client()
+    login(victim, "analyst")
+    assert victim.get("/dashboard").status_code == 200
+
+    login(client, "admin")
+    client.post(f"/users/{user_id}/edit", data={
+        "username": "analyst", "name": "Priya Shah", "role": "Finance analyst", "department": "",
+        "password": "a-brand-new-password-1",
+    })
+    assert victim.get("/dashboard").status_code == 302
+    assert client.get("/dashboard").status_code == 200  # the admin who made the change stays signed in
+
+
+def test_changing_your_own_password_keeps_this_session_only(app, client):
+    with app.app_context():
+        user_id = user("admin").id
+    other_device = app.test_client()
+    login(other_device, "admin")
+    login(client, "admin")
+    client.post(f"/users/{user_id}/edit", data={
+        "username": "admin", "name": "Alex Morgan", "role": "Admin", "department": "",
+        "password": "a-brand-new-password-1",
+    })
+    assert client.get("/dashboard").status_code == 200
+    assert other_device.get("/dashboard").status_code == 302
+
+
+def test_edit_without_a_new_password_keeps_sessions(app, client):
+    with app.app_context():
+        user_id = user("analyst").id
+    victim = app.test_client()
+    login(victim, "analyst")
+    login(client, "admin")
+    client.post(f"/users/{user_id}/edit", data={
+        "username": "analyst", "name": "Priya S", "role": "Finance analyst", "department": "", "password": "",
+    })
+    assert victim.get("/dashboard").status_code == 200
+
+
 def test_admin_can_delete_a_user(app, client):
     with app.app_context():
         user_id = user("viewer").id

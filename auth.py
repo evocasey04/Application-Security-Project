@@ -134,3 +134,15 @@ def end_session(token: str | None) -> None:
     if token:
         db.session.execute(delete(UserSession).where(UserSession.token_hash == _hash_token(token)))
         db.session.commit()
+
+
+def end_user_sessions(user: User, keep_token: str | None = None) -> None:
+    """Sign the user out everywhere, e.g. after a password change (ASVS 7.4.3).
+
+    keep_token is left alone, so someone changing their own password stays signed in on this device.
+    """
+    query = delete(UserSession).where(UserSession.user_id == user.id)
+    if keep_token:
+        query = query.where(UserSession.token_hash != _hash_token(keep_token))
+    db.session.execute(query)
+    db.session.commit()
