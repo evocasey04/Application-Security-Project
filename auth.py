@@ -3,7 +3,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from models import User, UserSession, db
@@ -59,11 +59,24 @@ def authenticate(username: str, password: str) -> User | None:
 
 
 def _record_failure(user: User) -> None:
-    user.failed_logins += 1
-    if user.failed_logins >= MAX_FAILED_LOGINS:
-        user.locked_until = _now() + LOCKOUT
-        user.failed_logins = 0
+    # SEC-01 (T-BF-5 fix): increment the counter with an atomic DB-side UPDATE instead of a
+    # read-modify-write in Python. Concurrent failed logins were losing updates, so the
+    # counter never reached the threshold and the lockout could be raced. The atomic
+    # increment accumulates correctly under concurrency; the account is then locked once
+    # the stored count crosses the limit.
+    db.session.execute(
+        update(User).where(User.id == user.id).values(failed_logins=User.failed_logins + 1)
+    )
     db.session.commit()
+    db.session.refresh(user)
+    if user.failed_logins >= MAX_FAILED_LOGINS:
+        db.session.execute(
+            update(User).where(User.id == user.id).values(
+                locked_until=_now() + LOCKOUT, failed_logins=0
+            )
+        )
+        db.session.commit()
+        db.session.refresh(user)
 
 
 def password_problems(password: str, username: str = "") -> list[str]:
