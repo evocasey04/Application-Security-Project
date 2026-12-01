@@ -731,6 +731,7 @@ def create_app(config=None):
     @app.get("/import_csv")
     @app.get("/import")
     @app.post("/import_csv")
+    @app.post("/import")
     def import_csv():
         require("import_csv")
         if request.method == "GET":
