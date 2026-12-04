@@ -1,0 +1,5 @@
+127.0.0.1 - - [01/Dec/2026 20:11:45] "POST /vendors/1/edit HTTP/1.1" 500 -
+  File "C:\Users\parit\Downloads\phase3-v2\app.py", line 659, in vendor_edit
+  File "C:\Users\parit\Downloads\phase3-v2\models.py", line 229, in update_vendor
+    raise orm_exc.StaleDataError(
+sqlalchemy.orm.exc.StaleDataError: UPDATE statement on table 'vendors' expected to update 1 row(s); 0 were matched.

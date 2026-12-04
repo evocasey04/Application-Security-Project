@@ -1,0 +1,2 @@
+name,category,department,annual_cost,utilisation,renewal_date,auto_renew,notice_days
+"=HYPERLINK(""http://example.invalid"")",Collaboration,Finance,100,50,2027-03-31,no,30
